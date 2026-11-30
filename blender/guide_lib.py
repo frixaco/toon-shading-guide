@@ -148,7 +148,9 @@ def add_sun(cfg, hidden=False):
     bpy.context.scene.collection.objects.link(ob)
     ob.rotation_euler = cfg["L"].to_track_quat("Z", "Y").to_euler()
     ob.location = cfg["L"] * 2.5 + Vector((0, 0, 0.6))  # suns ignore position; this keeps the icon visible
-    ob.hide_render = ob.hide_viewport = hidden
+    # Hidden with the Outliner's eye and camera icons (both shown by default), so a reader can switch it on.
+    ob.hide_render = hidden
+    ob.hide_set(hidden)
     return ob
 
 
@@ -291,8 +293,11 @@ def ramp_setup(ramp, pos, dark=SHADOW_GREY):
     cr.interpolation = "CONSTANT"
     cr.elements[0].position = 0.0
     cr.elements[0].color = (dark, dark, dark, 1)
-    cr.elements[1].position = pos
-    cr.elements[1].color = (1, 1, 1, 1)
+    # Recreate the white stop: elements.new() makes it the active stop, so the UI (and the
+    # screenshots) show its Pos instead of stop 0's.
+    cr.elements.remove(cr.elements[1])
+    e = cr.elements.new(pos)
+    e.color = (1, 1, 1, 1)
 
 
 def mix(k, name, blend, data="RGBA", fac=1.0, **kw):
@@ -350,6 +355,7 @@ def s2_measure(k, tex):
     d.inputs["Color"].default_value = (1, 1, 1, 1)
     s = k.node("ShaderNodeShaderToRGB", "Shader to RGB", (-680, 0))
     k.link(d.outputs["BSDF"], s.inputs["Shader"])
+    k.link(s.outputs["Color"], k.out().inputs["Surface"])  # temporary, to see the measurement (2.5 replaces it)
 
 
 def s2_ramp(k, tex):
@@ -500,47 +506,97 @@ def outline_material():
 
 
 def outline_group():
-    g = bpy.data.node_groups.get("Outline Hull")
+    """The shared inverted-hull group, the same as build_scene.py's SR_Outline. Works on any mesh:
+    uN / uUV when the mesh has them (Unity export), else Blender's normal and UVMap; uniform width
+    without a Width Map; a boolean face attribute toon_outline, if present, limits which faces get a line."""
+    g = bpy.data.node_groups.get("SR_Outline")
     if g:
         return g
-    g = bpy.data.node_groups.new("Outline Hull", "GeometryNodeTree")
-    g.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-    s = g.interface.new_socket("Source", in_out="INPUT", socket_type="NodeSocketObject")
-    w = g.interface.new_socket("Width", in_out="INPUT", socket_type="NodeSocketFloat")
-    w.default_value = OUTLINE_WIDTH
-    k = Kit(g, "Outline Hull")
-    gi = k.node("NodeGroupInput", "Group Input", (-1200, 0))
-    oi = k.node("GeometryNodeObjectInfo", "Object Info", (-900, 150), transform_space="RELATIVE")
-    k.link(gi.outputs["Source"], oi.inputs["Object"])
-    na = k.node("GeometryNodeInputNamedAttribute", "Unity Normal", (-1200, -250), label="Named Attribute: uN", data_type="FLOAT_VECTOR")
-    na.inputs["Name"].default_value = "uN"
-    nn = k.node("ShaderNodeVectorMath", "Normalize", (-950, -250), operation="NORMALIZE")
-    k.link(na.outputs["Attribute"], nn.inputs[0])
-    ua = k.node("GeometryNodeInputNamedAttribute", "Unity UV", (-1200, -450), label="Named Attribute: uUV", data_type="FLOAT_VECTOR")
-    ua.inputs["Name"].default_value = "uUV"
-    it = k.node("GeometryNodeImageTexture", "Width Mask", (-950, -450), label="Image Texture: out_line_mask")
-    it.inputs["Image"].default_value = image("out_line_mask.png")
-    k.link(ua.outputs["Attribute"], it.inputs["Vector"])
-    sp = k.node("FunctionNodeSeparateColor", "Mask Red", (-720, -450))
+    g = bpy.data.node_groups.new("SR_Outline", "GeometryNodeTree")
+    it_ = g.interface
+    it_.new_socket("Object", in_out="INPUT", socket_type="NodeSocketObject")
+    s = it_.new_socket("Width", in_out="INPUT", socket_type="NodeSocketFloat")
+    s.default_value, s.min_value = OUTLINE_WIDTH, 0.0
+    s = it_.new_socket("Object Scale", in_out="INPUT", socket_type="NodeSocketFloat")
+    s.default_value = 1.0
+    it_.new_socket("Width Map", in_out="INPUT", socket_type="NodeSocketImage")
+    it_.new_socket("Material", in_out="INPUT", socket_type="NodeSocketMaterial")
+    it_.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    k = Kit(g, "SR_Outline")
+    gi = k.node("NodeGroupInput", "Group Input", (-1750, -150))
+
+    def named(nm, attr, loc, dtype="FLOAT_VECTOR"):
+        a = k.node("GeometryNodeInputNamedAttribute", nm, loc, label=f"Named Attribute: {attr}", data_type=dtype)
+        a.inputs["Name"].default_value = attr
+        return a
+
+    def switch(nm, loc, kind, cond, off, on, label):
+        w = k.node("GeometryNodeSwitch", nm, loc, label=label, input_type=kind)
+        k.link(cond, w.inputs["Switch"])
+        for sock, v in (("False", off), ("True", on)):
+            if isinstance(v, bpy.types.NodeSocket):
+                k.link(v, w.inputs[sock])
+            else:
+                w.inputs[sock].default_value = v
+        return w.outputs[0]
+
+    def fm(nm, a, b, loc, label):
+        m = k.node("ShaderNodeMath", nm, loc, label=label, operation="MULTIPLY")
+        for i, v in enumerate((a, b)):
+            if isinstance(v, bpy.types.NodeSocket):
+                k.link(v, m.inputs[i])
+            else:
+                m.inputs[i].default_value = v
+        return m.outputs[0]
+
+    # top row: copy the source mesh, drop masked faces, push, flip, set material
+    oi = k.node("GeometryNodeObjectInfo", "Object Info", (-1450, 350), transform_space="RELATIVE")
+    k.link(gi.outputs["Object"], oi.inputs["Object"])
+    mk = named("Face Mask", "toon_outline", (-1450, 650), "BOOLEAN")
+    nt = k.node("FunctionNodeBooleanMath", "Not", (-1200, 600), label="not marked", operation="NOT")
+    k.link(mk.outputs["Attribute"], nt.inputs[0])
+    an = k.node("FunctionNodeBooleanMath", "And", (-1000, 650), label="exists and not marked", operation="AND")
+    k.link(mk.outputs["Exists"], an.inputs[0])
+    k.link(nt.outputs[0], an.inputs[1])
+    dg = k.node("GeometryNodeDeleteGeometry", "Delete Geometry", (-800, 400), domain="FACE")
+    k.link(oi.outputs["Geometry"], dg.inputs["Geometry"])
+    k.link(an.outputs[0], dg.inputs["Selection"])
+    # push direction: Unity's uN, else Blender's (averaged) vertex normal
+    na = named("Unity Normal", "uN", (-1450, 50))
+    nb = k.node("GeometryNodeInputNormal", "Normal", (-1450, -130))
+    nrm = switch("Normal Switch", (-1200, 50), "VECTOR", na.outputs["Exists"], nb.outputs[0], na.outputs["Attribute"], "uN if it exists, else Normal")
+    nn = k.node("ShaderNodeVectorMath", "Normalize", (-1000, 50), operation="NORMALIZE")
+    k.link(nrm, nn.inputs[0])
+    # width: Width x Object Scale x 0.01 x (mask red, or 1 without a Width Map)
+    ua = named("Unity UV", "uUV", (-1450, -300))
+    ub = named("UVMap", "UVMap", (-1450, -480))
+    uv = switch("UV Switch", (-1200, -300), "VECTOR", ua.outputs["Exists"], ub.outputs["Attribute"], ua.outputs["Attribute"], "uUV if it exists, else UVMap")
+    it = k.node("GeometryNodeImageTexture", "Width Mask", (-1000, -300), label="Image Texture: Width Map")
+    k.link(gi.outputs["Width Map"], it.inputs["Image"])
+    k.link(uv, it.inputs["Vector"])
+    sp = k.node("FunctionNodeSeparateColor", "Mask Red", (-720, -300))
     k.link(it.outputs["Color"], sp.inputs[0])
-    cm = k.node("ShaderNodeMath", "cm", (-950, -100), label="x 0.01 (cm → m)", operation="MULTIPLY")
-    cm.inputs[1].default_value = 0.01
-    k.link(gi.outputs["Width"], cm.inputs[0])
-    mm = k.node("ShaderNodeMath", "x Mask", (-520, -200), label="x mask", operation="MULTIPLY")
-    k.link(cm.outputs[0], mm.inputs[0])
-    k.link(sp.outputs[0], mm.inputs[1])
-    off = k.node("ShaderNodeVectorMath", "Offset", (-330, -200), label="normal x width", operation="SCALE")
+    ii = k.node("GeometryNodeImageInfo", "Image Info", (-1000, -620))
+    k.link(gi.outputs["Width Map"], ii.inputs["Image"])
+    hm = k.node("FunctionNodeCompare", "Has Map", (-700, -620), label="width > 0 = a map is set", data_type="INT", operation="GREATER_THAN")
+    k.link(ii.outputs["Width"], hm.inputs["A"])
+    hm.inputs["B"].default_value = 0
+    wm = switch("Map Switch", (-520, -400), "FLOAT", hm.outputs["Result"], 1.0, sp.outputs[0], "mask red, or 1 without a map")
+    w = fm("x Scale", gi.outputs["Width"], gi.outputs["Object Scale"], (-1000, -130), "Width x Object Scale")
+    w = fm("cm", w, 0.01, (-780, -130), "x 0.01")
+    w = fm("x Mask", w, wm, (-520, -130), "x mask")
+    off = k.node("ShaderNodeVectorMath", "Offset", (-350, 0), label="normal x width", operation="SCALE")
     k.link(nn.outputs[0], off.inputs[0])
-    k.link(mm.outputs[0], off.inputs["Scale"])
-    setp = k.node("GeometryNodeSetPosition", "Set Position", (-130, 100))
-    k.link(oi.outputs["Geometry"], setp.inputs["Geometry"])
+    k.link(w, off.inputs["Scale"])
+    setp = k.node("GeometryNodeSetPosition", "Set Position", (-150, 350))
+    k.link(dg.outputs[0], setp.inputs["Geometry"])
     k.link(off.outputs[0], setp.inputs["Offset"])
-    ff = k.node("GeometryNodeFlipFaces", "Flip Faces", (80, 100))
+    ff = k.node("GeometryNodeFlipFaces", "Flip Faces", (50, 350))
     k.link(setp.outputs[0], ff.inputs[0])
-    sm = k.node("GeometryNodeSetMaterial", "Set Material", (280, 100))
-    sm.inputs["Material"].default_value = outline_material()
+    sm = k.node("GeometryNodeSetMaterial", "Set Material", (250, 350))
     k.link(ff.outputs[0], sm.inputs["Geometry"])
-    go = k.node("NodeGroupOutput", "Group Output", (480, 100))
+    k.link(gi.outputs["Material"], sm.inputs["Material"])
+    go = k.node("NodeGroupOutput", "Group Output", (450, 350))
     k.link(sm.outputs[0], go.inputs[0])
     return g
 
@@ -554,8 +610,10 @@ def add_outline(src_name):
     ob.visible_shadow = False  # the hull sits just outside the skin and would shadow it
     mod = ob.modifiers.new("Outline", "NODES")
     mod.node_group = outline_group()
-    ident = next(s.identifier for s in mod.node_group.interface.items_tree if s.name == "Source")
-    getattr(mod.properties.inputs, ident).value = bpy.data.objects[src_name]  # Blender 5.3 modifier input API
+    ids = {s.name: s.identifier for s in mod.node_group.interface.items_tree if getattr(s, "in_out", None) == "INPUT"}
+    for key, v in (("Object", bpy.data.objects[src_name]), ("Width", OUTLINE_WIDTH), ("Object Scale", 1.0),
+                   ("Width Map", image("out_line_mask.png")), ("Material", outline_material())):
+        getattr(mod.properties.inputs, ids[key]).value = v  # Blender 5.3 modifier input API
     return ob
 
 
@@ -589,13 +647,15 @@ def fwd_drivers(ob, prop="fwd"):
         d.type = "SCRIPTED"
         for v in list(d.variables):
             d.variables.remove(v)
-        for nm, ch in (("rx", "ROT_X"), ("ry", "ROT_Y"), ("rz", "ROT_Z")):
+        for j, nm in enumerate(("rx", "ry", "rz")):
+            # Read the rotation property itself: a Transform Channel on the lamp's own object is evaluated
+            # before its transform, so it saw a stale (zero) rotation. The lamps have no parent.
             v = d.variables.new()
             v.name = nm
-            v.type = "TRANSFORMS"
+            v.type = "SINGLE_PROP"
+            v.targets[0].id_type = "OBJECT"
             v.targets[0].id = ob
-            v.targets[0].transform_type = ch
-            v.targets[0].transform_space = "WORLD_SPACE"
+            v.targets[0].data_path = f"rotation_euler[{j}]"
         d.expression = ex
 
 
@@ -859,6 +919,24 @@ def comp_insert(k, after_socket, node, in_sock, out_sock):
     k.link(after_socket, in_sock)
 
 
+def drive(sock, idx, expr, **targets):
+    """Driver on a node socket value (same helper as build_scene.py). targets: name -> (id, kind, extra);
+    kind TRANSFORMS reads extra (e.g. LOC_Z) in world space, LOC_DIFF is the distance to object extra."""
+    fc = sock.driver_add("default_value", idx) if idx is not None else sock.driver_add("default_value")
+    fc.driver.type = "SCRIPTED"
+    for name, (ob, kind, extra) in targets.items():
+        v = fc.driver.variables.new()
+        v.name, v.type = name, kind
+        if kind == "TRANSFORMS":
+            v.targets[0].id = ob
+            v.targets[0].transform_type = extra
+            v.targets[0].transform_space = "WORLD_SPACE"
+        else:  # LOC_DIFF
+            v.targets[0].id = ob
+            v.targets[1].id = extra
+    fc.driver.expression = expr
+
+
 def light_hd_driver(rgb_node, ob):
     for c in range(3):
         fc = rgb_node.outputs[0].driver_add("default_value", c)
@@ -913,8 +991,16 @@ def s9_mask():
     for scr in bpy.data.screens:
         for area in scr.areas:
             if area.type == "VIEW_3D":
-                area.spaces.active.shading.use_compositor = "ALWAYS"
-    return k.take()
+                s = area.spaces.active.shading
+                s.use_compositor = "ALWAYS"
+                # The toon maths reads custom properties on the scene lights; Material Preview's own
+                # HDRI lights have none, so without scene lights the character is black there.
+                s.use_scene_lights = s.use_scene_world = True
+                s.color_type = "TEXTURE"
+    k.get("Group Output").location = (780, 150)  # next to the Mix until step 11 adds nodes after it
+    t = k.take()
+    t.discard("Render Layers")  # frame the shot on the Mix, not the whole tree
+    return t
 
 
 def s9_saturation():
@@ -1037,6 +1123,8 @@ def s10_passes():
 def s10_comp():
     k = Kit(comp_tree(), "comp")
     rl = k.get("Render Layers")
+    k.get("Max 12").location = (-90, 230)  # make room for the "light + rim" adds
+    k.get("Max 123").location = (110, 60)
     r = k.node("CompositorNodeSeparateColor", "R", (-1200, -750), label="per-light rim weights R")
     k.link(rl.outputs["Glossy Direct"], r.inputs[0])
     for i in range(3):
@@ -1066,6 +1154,7 @@ def s11_camera():
     cd = bpy.data.cameras.new("Shot Camera")
     cd.sensor_fit = "VERTICAL"
     cd.angle_y = math.radians(SHOT["fov_y"])
+    cd.lens_unit = "FOV"  # show the angle Unity specifies, not millimetres
     cd.clip_start, cd.clip_end = SHOT["near"], 1000
     cam = bpy.data.objects.new("Shot Camera", cd)
     sc.collection.objects.link(cam)
@@ -1107,6 +1196,9 @@ def fog_group():
     dv = k.node("ShaderNodeVectorMath", "ray", (-1100, -100), label="position − camera", operation="SUBTRACT")
     k.link(gi.outputs["Position"], dv.inputs[0])
     dv.inputs[1].default_value = tuple(cam_pos)
+    cam = bpy.data.objects["Shot Camera"]
+    for i, ax in enumerate("XYZ"):  # follows the camera, so the fog stays right when you move it
+        drive(dv.inputs[1], i, "c", c=(cam, "TRANSFORMS", "LOC_" + ax))
     ln = k.node("ShaderNodeVectorMath", "t", (-900, 0), label="length t", operation="LENGTH")
     k.link(dv.outputs[0], ln.inputs[0])
     dz = k.node("ShaderNodeVectorMath", "rise", (-900, -200), label="· (0,0,1) = rise", operation="DOT_PRODUCT")
@@ -1121,6 +1213,7 @@ def fog_group():
     ff = m("ff", "DIVIDE", (100, -50), m("1-e", "SUBTRACT", (100, -200), 1.0, e, label="1 − ·"), kk, label="/ k")
     od = m("od", "MULTIPLY", (300, 50), m("tc ff", "MULTIPLY", (300, -100), tc, ff, label="x t"),
            (1.0 / FOG["mfp"]) * math.exp(-(cam_pos.z - FOG["base"]) / Hs), label="x density at camera")
+    drive(od.node.inputs[1], None, f"{1.0 / FOG['mfp']}*exp(-(cz-{FOG['base']})/{Hs:.5f})", cz=(cam, "TRANSFORMS", "LOC_Z"))
     tr = m("T", "EXPONENT", (500, 50), m("-od", "MULTIPLY", (500, -100), od, -1.0, label="x −1"), label="transmittance e^(−·)")
     sc_ = k.node("ShaderNodeVectorMath", "attenuate", (700, 150), label="image x T", operation="SCALE")
     k.link(gi.outputs["Image"], sc_.inputs[0])
@@ -1134,6 +1227,7 @@ def s11_fog():
     k = Kit(comp_tree(), "comp")
     fg = k.node("CompositorNodeGroup", "Height Fog", (800, 150), label="HDRP Height Fog")
     fg.node_tree = fog_group()
+    k.get("Group Output").location = (2600, 0)  # make room for fog, DOF, vignette and grade
     comp_insert(k, k.get("Toon over Image").outputs["Result"], fg, fg.inputs["Image"], fg.outputs[0])
     k.link(k.get("Render Layers").outputs["Position"], fg.inputs["Position"])
     return k.take()
@@ -1143,8 +1237,18 @@ def s11_dof():
     k = Kit(comp_tree(), "comp")
     z = k.get("Render Layers").outputs["Depth"]
     radius = DOF["radius_1080"] * SHOT["res"][1] / 1080.0
-    a = k.node("ShaderNodeMath", "z - near", (700, -300), label="depth − 1.68", operation="SUBTRACT")
+    # Unity's near = 1.68 m from Unity's camera. Keep it as an offset from a DOF_Focus empty on the
+    # character, so the focus stays on her when the camera moves.
+    sc = bpy.context.scene
+    body = bpy.data.objects["Body"]
+    focus = bpy.data.objects.new("DOF_Focus", None)
+    sc.collection.objects.link(focus)
+    bb = [body.matrix_world @ Vector(c) for c in body.bound_box]
+    focus.location = sum(bb, Vector()) / 8
+    offset = DOF["near"] - (sc.camera.matrix_world.translation - focus.location).length
+    a = k.node("ShaderNodeMath", "z - near", (700, -300), label="depth − near (driven)", operation="SUBTRACT")
     a.inputs[1].default_value = DOF["near"]
+    drive(a.inputs[1], None, f"d + {offset:.4f}", d=(sc.camera, "LOC_DIFF", focus))
     k.link(z, a.inputs[0])
     b = k.node("ShaderNodeMath", "coc01", (880, -300), label="/ 0.32 (clamp)", operation="DIVIDE", use_clamp=True)
     b.inputs[1].default_value = DOF["far"] - DOF["near"]
@@ -1304,6 +1408,14 @@ def s12_aces():
     bpy.context.scene.view_settings.view_transform = "ACES 1.3"
 
 
+def s12_samples():
+    bpy.context.scene.eevee.taa_render_samples = 64  # the earlier steps use 16 to keep the refs quick
+
+
+def s12_filter():
+    bpy.context.scene.render.filter_size = 1.5  # Blender's default; 0 gives jagged edges at any sample count
+
+
 # ================================================================== step table
 S = Sub
 STEPS = {
@@ -1321,6 +1433,8 @@ STEPS = {
     7: [S("s7_cull", s7_cull, "scene", ("props", "MATERIAL", "Body", "Backface", None)),
         S("s7_material", s7_material, "scene", ("nodes", "Outline")),
         S("s7_hull", s7_hull, "scene", ("geo", "Body_Outline")),
+        S("s7_visibility", lambda: set(), "scene", ("props", "OBJECT", "Body_Outline", "Shadow", None)),
+        S("s7_modifier", lambda: set(), "scene", ("props", "MODIFIER", "Body_Outline", "", None)),
         S("s7_sweater", s7_sweater, "scene", ("props", "MODIFIER", "Sweater_Outline", "", None))],
     8: [S("s8_lights", s8_lights, "scene", ("props", "OBJECT", "Spot Light (2)", "", "CUSTOM")),
         S("s8_group", s8_group, "scene", ("group", "HDRP Spot Falloff", "Floor")),
@@ -1328,17 +1442,24 @@ STEPS = {
         S("s8_lightcolor", s8_lightcolor), S("s8_falloff", s8_falloff), S("s8_colorpower", s8_colorpower)],
     9: [S("s9_cap", s9_cap), S("s9_pack", s9_pack), S("s9_aov", s9_aov),
         S("s9_passes", s9_passes, "scene", ("props", "VIEW_LAYER", None, "", None)),
+        S("s9_aovs", lambda: set(), "scene", ("props", "VIEW_LAYER", None, "Shader AOV", None)),
         S("s9_rebuild", s9_rebuild, "scene", ("comp",)), S("s9_max", s9_max, "scene", ("comp",)),
         S("s9_mask", s9_mask, "scene", ("comp",)), S("s9_saturation", s9_saturation, "scene", ("comp",))],
     10: [S("s10_normal", s10_normal, "sweater"), S("s10_rim", s10_rim, "sweater"),
-         S("s10_rimpack", s10_rimpack, "sweater"), S("s10_passes", s10_passes, "scene", None),
+         S("s10_rimpack", s10_rimpack, "sweater"), S("s10_passes", s10_passes, "scene", ("props", "VIEW_LAYER", None, "Specular", None)),
          S("s10_comp", s10_comp, "scene", ("comp",))],
     11: [S("s11_camera", s11_camera, "scene", ("props", "DATA", "Shot Camera", "", None)),
+         S("s11_sensor", lambda: set(), "scene", ("props", "DATA", "Shot Camera", "Sensor Fit", None)),
+         S("s11_passes", lambda: set(), "scene", ("props", "VIEW_LAYER", None, "Data", None)),
          S("s11_fog", s11_fog, "scene", ("comp",)), S("s11_fog_group", lambda: set(), "scene", ("cgroup", "Height Fog")),
          S("s11_dof", s11_dof, "scene", ("comp",))],
-    12: [S("s12_ao", s12_ao, "scene", ("comp",)), S("s12_vignette", s12_vignette, "scene", ("comp",)),
+    12: [S("s12_ao", s12_ao, "scene", ("comp",)),
+         S("s12_aopass", lambda: set(), "scene", ("props", "VIEW_LAYER", None, "Ambient Occlusion", None)),
+         S("s12_vignette", s12_vignette, "scene", ("comp",)),
          S("s12_grade", s12_grade, "scene", ("comp",)), S("s12_grade_group", lambda: set(), "scene", ("cgroup", "Color Adjustments")),
-         S("s12_aces", s12_aces, "scene", ("props", "RENDER", None, "View Transform", "CM"))],
+         S("s12_aces", s12_aces, "scene", ("props", "RENDER", None, "View Transform", "CM")),
+         S("s12_samples", s12_samples, "scene", ("props", "RENDER", None, "Samples", None)),
+         S("s12_filter", s12_filter, "scene", ("props", "RENDER", None, "Filter Size", None))],
 }
 LAST = max(STEPS)
 

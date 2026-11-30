@@ -21,7 +21,9 @@ export const step0 = {
         <li><i>Compare with Blender render</i> lays the real Blender render from the same camera over the 3D view. Drag the slider to wipe between them.
           The point is that the browser is doing <b>the same math</b> as your node tree, so you can poke at that math live.
           (Shadow edges won't match exactly. The browser computes shadows a cheaper way than EEVEE does.)</li>
-        <li>Each step has a finished <code>.blend</code> at the top. Open it if you get lost, or build along in your own file.</li>
+        <li>Each step has a finished <code>.blend</code> at the top. Open it if you get lost, or build along in your own file.
+          (If you build in your own file, copy what <code>step0.blend</code> sets: EEVEE, resolution 960 × 1080, Render samples 16 to keep test renders quick, and the camera:
+          Sensor Fit Vertical, 30° field of view, clip 0.05–200 m. Step 12 raises the samples for the final image.)</li>
         <li>Click any screenshot to see it full size.</li>
       </ul>
     `),
@@ -40,14 +42,17 @@ export const step0 = {
         <li>Press <kbd>Z</kbd> and pick <b>Rendered</b>. You can also click the 4th sphere icon at the top right of the viewport.</li>
       </ol>`)}
       ${box('why', 'Why "Rendered" and not the other modes?', `
-        <p>The viewport has four ways to draw. Only one uses <i>your</i> lighting:</p>
+        <p>The viewport has four ways to draw. By default only one uses <i>your</i> lighting:</p>
         <ul>
-          <li><b>Solid</b>: a quick preview with a fake studio light. It ignores your materials completely.</li>
-          <li><b>Material Preview</b>: shows your materials, but lit by a built-in photo of a room (an <i>HDRI</i>), not by your lamps.</li>
+          <li><b>Wireframe</b>: edges only.</li>
+          <li><b>Solid</b>: a quick preview with a fake studio light. It ignores your node trees.</li>
+          <li><b>Material Preview</b>: shows your materials, but lit by a built-in photo of a room (an <i>HDRI</i>), not by your lamps.
+            (Its shading popover has <b>Scene Lights</b> and <b>Scene World</b> toggles that switch to yours.)</li>
           <li><b>Rendered</b>: the real EEVEE result, using your lamps and your world. This is the final image.</li>
         </ul>
         <p>This whole guide is about designing light, so we always look at Rendered. If you look in Material Preview,
-        you'll be judging light that isn't actually in your scene.</p>`)}
+        you'll be judging light that isn't actually in your scene. From step 3 on it's worse: the toon tree only reacts to scene lamps,
+        so with the HDRI the character can turn black.</p>`)}
       <p>What you see is a flat grey silhouette on a darker grey background. It's the same in the 3D view on the right.
       To understand <i>why</i> it's flat, we need to know what a renderer actually computes.</p>
     `),

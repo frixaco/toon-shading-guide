@@ -61,6 +61,7 @@ export const step10 = {
           View Layer: tick <b>Specular → Light</b> and add both AOVs as Color.</li>
       </ol>`)}
       ${shot('s10_rimpack', 'The finished Sweater tree. Top row: the rim weight, packed by channel into Glossy Light.')}
+      ${shot('s10_passes', 'View Layer → Passes → Light: Specular Light on (that\'s the Glossy Direct pass).', 'narrow')}
       ${box('warn', 'Glossy Color must not be black', `<p>In step 3 we set it to black to switch glossy off. EEVEE skips a lobe whose colour is black entirely, and then its pass stays empty
       even though Glossy Light is wired. White keeps the lobe alive. It adds nothing visible here because the Combined image is replaced by the compositor anyway.</p>`)}
       ${box('do', 'In the compositor', `<ol>

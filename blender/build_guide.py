@@ -90,6 +90,7 @@ for step in steps:
             for nm, pink in REFS[step].get(sub.key, []):
                 render(nm, pink)
     if not ONLY_REF:
+        bpy.context.view_layer.update()  # evaluate drivers (lamp fwd) before they are saved
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLEND, f"step{step}.blend"))
         print("## saved step", step)
     for nm, pink in REFS[step]["end"]:

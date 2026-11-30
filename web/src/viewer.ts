@@ -32,7 +32,7 @@ const SHOWS: Show[] = ['cel', 'shade', 'vis', 'matcap', 'falloff', 'rim', 'weigh
 const KNOBS: Record<Knob, { label: string; min: number; max: number; step: number; def: number }> = {
   hard: { label: 'Hardness', min: 0, max: 0.98, step: 0.01, def: 0.688 },
   matcap: { label: 'Matcap strength', min: 0, max: 1, step: 0.01, def: S.matcapInt },
-  outline: { label: 'Outline width (cm)', min: 0, max: 1, step: 0.01, def: S.outlineWidth },
+  outline: { label: 'Outline width', min: 0, max: 1, step: 0.01, def: S.outlineWidth },
   power: { label: 'Color Power', min: 0.02, max: 1, step: 0.01, def: S.colorPower },
   rim: { label: 'Rim threshold', min: 0, max: 1, step: 0.01, def: S.rim.threshold },
 };

@@ -66,24 +66,32 @@ export const step9 = {
       </ol>`)}
       ${shot('s9_aov', 'The three AOV Outputs.')}
       ${shot('s9_passes', 'View Layer → Passes: Diffuse Light on.', 'narrow')}
+      ${shot('s9_aovs', 'View Layer → Shader AOV: toon_albedo (Color), toon_mask and toon_sat (Value).', 'narrow')}
     `),
     sec({ mode: 'toon', lv: 91, label: 'In the compositor: light i = albedo × hd_i × W_i, then max', ref: 's9_max' }, `
       <h2>9.5 The compositor: per-pixel math on whole images</h2>
       <p>The compositor is a node editor that runs <b>after</b> rendering. Its wires carry images instead of single values, but a Math node there does exactly what it does in a material:
       the same operation on every pixel. Open it with the <b>Compositing</b> workspace tab, or switch any editor to <b>Compositor</b>, and press <b>New</b>.</p>
       ${box('do', 'Do this', `<ol>
+        <li>Output properties → <b>Post Processing</b>: tick <b>Compositing</b> (it is off in <code>step8.blend</code>; without it F12 skips the compositor).</li>
         <li>The <b>Render Layers</b> node shows every pass as an output. <b>Separate Color</b> its <b>Diffuse Direct</b> into W.R, W.G, W.B.</li>
         <li>For each lamp: an <b>RGB</b> node holding its hd_color, <b>Vector Math Multiply</b> toon_albedo × hd, then <b>Scale</b> by its W channel. That's light<sub>i</sub>.</li>
         <li><b>Vector Math Maximum</b> of light 1 and light 2, then again with light 3 → Group Output.</li>
       </ol>`)}
       ${shot('s9_rebuild', 'Render Layers → Separate Color (W). Each lamp: albedo × hd_color × W.channel.')}
       ${shot('s9_max', 'max(light 1, light 2), then max with light 3.')}
-      ${box('num', 'Keeping hd_color in one place', `<p>The RGB nodes in <code>step9.blend</code> have drivers that read each lamp's <code>hd_color</code>, so editing a lamp updates the compositor. Right-click a value → <b>Copy as New Driver</b> on the lamp, then <b>Paste Driver</b> on the RGB field.</p>`)}
+      ${box('num', 'Keeping hd_color in one place', `<p>The RGB nodes in <code>step9.blend</code> have drivers that read each lamp's <code>hd_color</code>, so editing a lamp updates the compositor. One driver per channel, so nine in all: right-click one element of the lamp's <code>hd_color</code> → <b>Copy as New Driver</b>,
+      then right-click the same channel of the RGB node's value → <b>Paste Driver</b>, and repeat for R, G and B. The RGB node's colour wheel can't show values above 1;
+      its numbers are in the sidebar (<kbd>N</kbd> → Node).</p>`)}
       <p>The rebuilt image is only valid where toon_mask is 1. Everywhere else, keep Blender's normal render:</p>
       ${box('do', 'Do this', `<ol>
         <li><b>Mix Color</b>, blend Mix: Factor = <code>toon_mask</code>, A = Render Layers <b>Image</b>, B = the max → Group Output.</li>
         <li>In the 3D viewport: Viewport Shading popover → <b>Compositor: Always</b>. Now Rendered view shows the compositor result live.</li>
       </ol>`)}
+      ${box('warn', 'From here on, the compositor must stay on', `<p>The raw render (Combined) is now albedo lit by packed weights, not a picture: only the compositor turns it into one.
+      Leave <b>Compositing</b> ticked and the viewport compositor on <b>Always</b>, and look in <b>Rendered</b>.
+      In <b>Material Preview</b> the character goes black: its HDRI lights have none of our custom properties.
+      If you want Material Preview anyway, tick <b>Scene Lights</b> and <b>Scene World</b> in its shading popover (<code>step9.blend</code> has them ticked).</p>`)}
       ${shot('s9_mask', 'Mix by toon_mask: floor from the normal render, character from the rebuild.')}
       ${box('why', 'Why max is the right look', `
         <p>max picks one lamp per pixel: the one that paints it brightest. Each region of the body belongs to one lamp and takes that lamp's colour cleanly, with a visible border where ownership changes.

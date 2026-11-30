@@ -15,10 +15,12 @@ export const step8 = {
       <p>Blender spotlights have their own falloff, which isn't HDRP's. And our tree never used Blender's strength anyway
       (Light Info Color is colour only). So we reproduce HDRP's falloff ourselves, from HDRP's own numbers, stored on each lamp.</p>
     `),
-    sec({ mode: 'toon', lv: 80, show: 'falloff', label: 'HDRP falloff per lamp, as RGB: red = Spot (2), green = Spot (1), blue = Spot (3)' }, `
+    sec({ mode: 'toon', lv: 80, show: 'falloff', label: 'HDRP falloff per lamp, as RGB: red = Spot Light (2), green = Spot Light (1), blue = Spot Light (3)' }, `
       <h2>8.2 Data on the lamp: custom properties</h2>
       ${box('do', 'Do this', `<ol>
-        <li>Delete both suns. Add three <b>Spot</b> lights at the positions in <code>step8.blend</code>: Spot Size 90.5°, Blend 0, Radius 0.025 m, any Power above 0. (90.5° is HDRP's full cone, so Blender's own cutoff lands exactly where HDRP's cone reaches 0. Power only has to be non-zero; our nodes compute the brightness.)</li>
+        <li>Delete both suns. Add three <b>Spot</b> lights named <code>Spot Light (1)</code>, <code>(2)</code>, <code>(3)</code>. Copy each one's Location and Rotation from <code>step8.blend</code> (Object properties → Transform).
+          Light properties: Spot Size 90.5°, Blend 0, Radius 0.025 m, any Power above 0, and <b>Custom Distance</b> on at 10 m (HDRP's range).
+          (90.5° is HDRP's full cone, so Blender's own cutoff lands exactly where HDRP's cone reaches 0. Power only has to be non-zero; our nodes compute the brightness.)</li>
         <li>On each, Object properties → <b>Custom Properties</b> → <b>New</b>, and add the six values shown: <code>hd_color</code>, <code>fwd</code>, <code>angle_scale</code>,
           <code>angle_offset</code>, <code>range_scale</code>, <code>channel</code>.</li>
       </ol>`)}
@@ -26,8 +28,9 @@ export const step8 = {
       <p>A node can read them: the <b>Attribute</b> node, with its type set to <b>Light</b>, returns the named property of <i>the lamp currently being evaluated</i>.
       That's what lets one per-light tree use three different sets of numbers.</p>
       ${box('num', 'What each property is', `<ul>
-        <li><code>hd_color</code>: HDRP's final light value, colour × intensity × camera exposure, already in \"pixel\" units. Spot (2) is (16.3, 7.9, 26.5): far above 1. Hold that thought.</li>
-        <li><code>fwd</code>: the lamp's forward axis in world space. Set by drivers from the rotation, so rotating the lamp keeps it right. (Right-click a field → Add Driver; <code>step8.blend</code> has them.)</li>
+        <li><code>hd_color</code>: HDRP's final light value, colour × intensity × camera exposure, already in \"pixel\" units. Spot Light (2) is (16.3, 7.9, 26.5): far above 1. Hold that thought.</li>
+        <li><code>fwd</code>: the lamp's forward axis in world space. Set by drivers from the rotation, so rotating the lamp keeps it right. (Right-click a field → Add Driver; <code>step8.blend</code> has them:
+          each reads the lamp's <code>rotation_euler[0…2]</code> as Single Property variables and computes one component of the rotated −Z axis.)</li>
         <li><code>angle_scale</code>, <code>angle_offset</code>, <code>range_scale</code>: HDRP's precomputed cone and range constants.</li>
         <li><code>channel</code>: (1,0,0), (0,1,0), (0,0,1). Unused until step 9.</li>
       </ul>`)}
@@ -45,8 +48,10 @@ export const step8 = {
       ${box('do', 'Build it as a group', `<ol>
         <li>Build the nodes in the material, select them and press <kbd>Ctrl G</kbd> to turn them into a group named <code>HDRP Spot Falloff</code>
           (or take it ready-made: <b>File → Append</b> → <code>step8.blend</code> → NodeTree → HDRP Spot Falloff). <kbd>Tab</kbd> enters and leaves a group.</li>
-        <li>Inside: Light Evaluation (Distance, Direction) and Attribute nodes (Light) for the constants, wired as the formula above. Two outputs: the raw <b>Attenuation</b>,
-          and <b>Toon Falloff</b> = smoothstep(0, 1, min(attenuation, 1)).</li>
+        <li>Inside: Light Evaluation (Distance, Direction) and Attribute nodes (Light) for the constants, wired as the formula above.
+          Use an Attribute's <b>Factor</b> output for the single numbers and its <b>Vector</b> output for <code>fwd</code>.
+          Light Evaluation's Direction points from the point <i>to</i> the lamp, and fwd points away from it, so cos θ = −(Direction · fwd): a Dot Product, then × −1.
+          Two outputs: the raw <b>Attenuation</b>, and <b>Toon Falloff</b> = smoothstep(0, 1, min(attenuation, 1)).</li>
       </ol>`)}
       ${shot('s8_group', 'Inside HDRP Spot Falloff. Top: 1/d and the range window. Middle: the cone. Right: product, square, then the toon version.')}
       ${box('why', 'Why does the toon shader clamp the attenuation to 1?', `
@@ -64,7 +69,7 @@ export const step8 = {
       </ol>`)}
       ${shot('s8_lightcolor', 'Light attribute hd_color × 0.67 replaces Light Info.')}
       ${shot('s8_falloff', 'shade colour × light colour × Toon Falloff → Diffuse Light.')}
-      <p>Compare: the body is blown out to white. The tree is right. The numbers are physical: Spot (2)'s hd_color is (16.3, 7.9, 26.5), and the test suns gave 1.
+      <p>Compare: the body is blown out to white. The tree is right. The numbers are physical: Spot Light (2)'s hd_color is (16.3, 7.9, 26.5), and the test suns gave 1.
       HDRP works in real photometric units and an exposure, and SakuraRabbit compensated in the material.</p>
     `),
     sec({ mode: 'toon', lv: 81, knob: 'power', label: 'Albedo × Color Power 0.15', ref: 's8_sum' }, `
@@ -77,7 +82,7 @@ export const step8 = {
       ${shot('s8_colorpower', 'albedo × Color Power 0.15 → Diffuse Color.')}
       <h3>The floor</h3>
       <p>The backdrop in Unity isn't toon. It's HDRP's standard Lit material, so we give it physically based diffuse lighting: Lambert's N·L with Disney's correction
-      for rough surfaces (slightly brighter at grazing angles), × the same falloff and shadows, plus its faint blue emission. It's in <code>step8.blend</code> ready-made.
+      for rough surfaces (slightly brighter at grazing angles), × the raw HDRP <b>Attenuation</b> (not the toon mask) and shadows, plus its faint blue emission. It's in <code>step8.blend</code> ready-made.
       Nothing new to learn there, it's step 1's Lambert written out by hand.</p>
       ${shot('s8_floor', 'The floor: HDRP/Lit\'s Disney diffuse, built from Math nodes, plus emission.')}
       <p>Better, but still not Unity. Where two lamps overlap the colours pile up, and the violet lamp burns the skin it hits. Step 9 fixes both.</p>

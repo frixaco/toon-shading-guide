@@ -130,7 +130,17 @@ def gen():
                 a.spaces.active.search_filter = ""
                 continue
             if kind == "nodes":
-                tree = bpy.data.materials[spec[1]].node_tree
+                mat = bpy.data.materials[spec[1]]
+                # The editor header shows the active object's material: make that this one.
+                user = next((o for o in bpy.context.view_layer.objects if o.type == "MESH" and mat.name in o.data.materials), None)
+                if user is None:  # no object uses it yet (Outline): a temporary one, removed after the shot
+                    user = bpy.data.objects.new("_shot_tmp", bpy.data.meshes.new("_shot_tmp"))
+                    user.data.materials.append(mat)
+                    bpy.context.scene.collection.objects.link(user)
+                activate(user.name)
+                user.active_material_index = list(user.data.materials).index(mat)
+                yield 0.2
+                tree = mat.node_tree
                 editor(big, "ShaderNodeTree", tree)
             elif kind == "group":
                 tree = bpy.data.materials[spec[2]].node_tree
@@ -163,6 +173,11 @@ def gen():
             shoot(big, sub.key)
             select(tree, set())
             big.spaces.active.pin = False
+            tmp = bpy.data.objects.get("_shot_tmp")
+            if tmp:
+                me = tmp.data
+                bpy.data.objects.remove(tmp)
+                bpy.data.meshes.remove(me)
             for m in bpy.data.materials:
                 if m.node_tree and "_shot_tmp" in m.node_tree.nodes:
                     big.spaces.active.path.pop()

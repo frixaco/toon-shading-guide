@@ -14,12 +14,15 @@ export const step11 = {
         From far away all parts are at nearly the same distance, so the drawing approaches an orthographic, \"flat\" one, the look of a painted illustration.
         To keep the figure the same size on screen from further away you narrow the field of view, and that's what 9.6° is.</p>`)}
       ${box('do', 'Do this', `<ol>
-        <li>Add a camera named <code>Shot Camera</code> at the transform in <code>step11.blend</code>. Camera data: <b>Sensor Fit Vertical</b>, then set the <b>Field of View</b> to <code>9.6°</code>
-          (Lens Unit: Field of View).</li>
+        <li>Add a camera named <code>Shot Camera</code>. Object properties: Location <code>(0.908, −1.397, 0.458)</code>, Rotation XYZ <code>(106.78°, −4.69°, 32.69°)</code>.</li>
+        <li>Camera data → <b>Lens</b>: Lens Unit <b>Field of View</b>, Field of View <code>9.6°</code>, Clip Start <code>0.01 m</code>, End <code>1000 m</code>.
+          Camera data → <b>Camera</b>: Sensor Fit <b>Vertical</b>.</li>
         <li>Make it the scene camera (Scene properties → Camera). Output properties: Resolution <code>1469 × 985</code>.</li>
         <li>View Layer → Passes → Data: tick <b>Depth</b> and <b>Position</b>. We'll need both below.</li>
       </ol>`)}
-      ${shot('s11_camera', 'Shot Camera: vertical sensor fit; in millimetres that is about a 143 mm lens on a 24 mm-high sensor.', 'narrow')}
+      ${shot('s11_camera', 'Shot Camera → Lens: Field of View 9.6°. In millimetres that is about a 143 mm lens on a 24 mm-high sensor.', 'narrow')}
+      ${shot('s11_sensor', 'Shot Camera → Camera: Sensor Fit Vertical.', 'narrow')}
+      ${shot('s11_passes', 'View Layer → Passes → Data: Depth and Position on.', 'narrow')}
       ${box('num', 'Why Sensor Fit Vertical', `<p>Unity specifies the vertical angle. Blender's default fit (Auto) applies the angle to the longer side, which here is the width.
       Vertical makes the 9.6° mean the same thing in both programs.</p>`)}
     `),
@@ -35,26 +38,37 @@ export const step11 = {
       ${box('do', 'Do this', `<ol>
         <li>In the compositor, add a <b>Group</b> node with <code>HDRP Height Fog</code> (Append it from <code>step11.blend</code>, or build it from the formula: Position − camera position → Length = <i>t</i>,
           dot with (0,0,1) / <i>t</i> = cos, then the Math chain above).</li>
-        <li>Insert it right after the toon_mask Mix. Wire Render Layers <b>Position</b> → its Position input.</li>
+        <li>Inside the group, the camera position must follow the camera. Right-click each of the three values of the Subtract's second vector → <b>Add Driver</b>:
+          type <b>Transform Channel</b>, Object <code>Shot Camera</code>, <b>X / Y / Z Location</b>, <b>World Space</b>, expression = the variable.</li>
+        <li>The \"density at camera\" Multiply (σ<sub>camera</sub> = (1/80) · e<sup>−(camera height − base)/H</sup> = 0.0117 here) gets the driver
+          <code>0.0125*exp(-(cz-0.0)/7.23825)</code>, with <code>cz</code> = Shot Camera's Z Location in world space.</li>
+        <li>Insert the group right after the toon_mask Mix. Wire Render Layers <b>Position</b> → its Position input.</li>
       </ol>`)}
       ${shot('s11_fog', 'The fog group, inserted after the mask Mix. Position comes from the Position pass.')}
       ${shot('s11_fog_group', 'Inside HDRP Height Fog: ray length, slope, the closed-form integral, then image × e^(−depth).')}
-      ${box('num', 'How much it does here', `<p>The character is about 1.8 m from the camera: T ≈ e<sup>−1.8/80</sup> ≈ 0.98, so 2% darker. The backdrop wall is further and loses a bit more.
-      It's a small effect, but it's what separates the figure from the background slightly. Unity's fog also adds back light scattered toward the camera.
-      Our group applies only the loss, and the final image still matches Unity closely (step 12), so whatever that term adds is small here.</p>`)}
+      ${box('num', 'How much it does here', `<p>The character is about 1.7 m from the camera: T ≈ e<sup>−1.7 × 0.0117</sup> ≈ 0.98, so 2% darker. The backdrop wall is further and loses a bit more.
+      It's a small effect, but it's what separates the figure from the background slightly. Unity's fog also adds back light scattered toward the camera,
+      with the fog's colour. That colour (taken from the sky) measured about 0 in the Unity frame, so the added term is about 0 and our group applies only the loss.</p>`)}
     `),
     sec({ mode: 'toon', lv: 112, cam: 'shot', label: 'Depth of field: the background blurs (Compare to see it; this viewer skips the blur)', ref: 's11_dof' }, `
       <h2>11.3 Depth of field: a blur that grows with distance</h2>
       <p>A real lens focuses one distance sharply. A point at another distance lands on the sensor as a small disc, the <b>circle of confusion</b> (CoC), and bigger the further it is from focus.
       Unity's HDRP uses a manual, far-only version: no blur up to 1.68 m, then the disc grows linearly to its maximum at 2.0 m and stays there.</p>
       <p style="text-align:center"><b>CoC = clamp((depth − 1.68) / 0.32, 0, 1) × 11.9 px</b></p>
-      <p>The character is inside 1.68 m and stays sharp; the backdrop behind is fully blurred.
+      <p>The 1.68 m sits at the character's centre (she spans 1.34 … 1.87 m from the camera): her front half is sharp, her far side gets a few pixels of blur
+      (up to (1.87 − 1.68)/0.32 × 11.9 ≈ 7 px, in Unity too), and the backdrop behind is fully blurred.
       Blur radius is in pixels, so it must scale with the image: Unity's 13 px at 1080 lines is 13 × 985/1080 = 11.9 px for our 985.</p>
       ${box('do', 'Do this', `<ol>
-        <li>From Render Layers <b>Depth</b>: Math Subtract 1.68 → Divide 0.32 (Clamp on) → Multiply 11.86.</li>
+        <li><kbd>Shift A</kbd> in the 3D viewport → <b>Empty</b> → <b>Plain Axes</b>, named <code>DOF_Focus</code>, at <code>(−0.0066, −0.0060, 0.6046)</code>: the centre of the Body's bounding box.</li>
+        <li>From Render Layers <b>Depth</b>: Math Subtract → Divide 0.32 (Clamp on) → Multiply 11.86.</li>
+        <li>Right-click the Subtract's second value → <b>Add Driver</b>. Expression <code>d + 0.0088</code>; variable <code>d</code>, type <b>Distance</b>,
+          Object 1 = <code>Shot Camera</code>, Object 2 = <code>DOF_Focus</code>. Here it gives 1.68.</li>
         <li>Add a <b>Bokeh Image</b> node, Flaps 5, Roundness 1 (a circle). Add <b>Bokeh Blur</b> after the fog: Bokeh Image → Bokeh, the CoC → <b>Size</b>.</li>
       </ol>`)}
-      ${shot('s11_dof', 'Depth → CoC in pixels → Bokeh Blur, with a round bokeh.')}
+      ${shot('s11_dof', 'Depth → CoC in pixels → Bokeh Blur, with a round bokeh. The Subtract\'s second value (1.68 here) is set by the driver.')}
+      ${box('why', 'Why a driver, and not just 1.68?', `<p>Unity's 1.68 m is measured from Unity's camera. 1.68 = 1.671 (camera → body centre) + 0.009.
+      Written as |camera − DOF_Focus| + 0.009, the sharp zone stays on the character when you move the camera; a fixed 1.68 blurs her as soon as you step back.
+      For another character, move <code>DOF_Focus</code> onto it.</p>`)}
       ${box('why', 'Why a bokeh shape, not a Gaussian blur?', `<p>A defocused point really does become a uniform disc (the image of the aperture), with a fairly hard edge. A Gaussian is a soft blob.
       Bright points in a lens-blurred background show as discs, and the disc kernel reproduces that.</p>`)}
       ${shot('s11_viewport', 'Blender\'s viewport at the end of step 11, through the Shot Camera.')}

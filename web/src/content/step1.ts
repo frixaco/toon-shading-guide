@@ -108,7 +108,7 @@ export const step1 = {
           <code>body_Color.png</code> from <code>unity-sr\\blender\\textures\\</code>.</li>
         <li>Drag its yellow <b>Color</b> ${s('color')} into the Diffuse BSDF's <b>Color</b> ${s('color')}.</li>
         <li>Check <b>Color Space</b> says <b>sRGB</b>.</li>
-        <li>Do the same in the <b>Sweater</b> material with <code>Sweater_Color.jpg</code>. The Floor already has a grey Diffuse BSDF.</li>
+        <li>In the <b>Sweater</b> material, also replace the Principled BSDF with a Diffuse BSDF (as in 1.4), then add <code>Sweater_Color.jpg</code> the same way. The Floor already has a grey Diffuse BSDF.</li>
       </ol>`)}
       ${shot('s1_texture', 'Image Texture · Color → Diffuse BSDF · Color.')}
       <p>Remember: <b>pixel = light arriving × what the surface keeps</b>. Lambert's law supplies the first part, and the texture now supplies the second,

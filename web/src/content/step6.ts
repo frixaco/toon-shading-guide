@@ -25,7 +25,7 @@ export const step6 = {
       <p style="text-align:center;font-size:18px"><b>uv = normal<sub>camera</sub>.xy × 0.5 + 0.5</b></p>
       <p>It's the same −1…1 → 0…1 squeeze as the half Lambert in step 3, applied to two coordinates.</p>
       ${box('do', 'Do this (Skin and Sweater)', `<ol>
-        <li><kbd>Shift A</kbd> → <b>Converter</b> → <b>Vector Transform</b>. Type <b>Vector</b>, From <b>World</b>, To <b>Camera</b>.
+        <li><kbd>Shift A</kbd> → <b>Utilities</b> → <b>Vector</b> → <b>Vector Transform</b>. Type <b>Vector</b>, From <b>World</b>, To <b>Camera</b>.
           Wire Geometry <b>Normal</b> → its <b>Vector</b>.</li>
         <li>Add a <b>Vector Math</b>, <b>Multiply Add</b>. Multiplier <code>(0.5, 0.5, 0)</code>, Addend <code>(0.5, 0.5, 0)</code>.
           Wire the Vector Transform output → its first Vector.</li>

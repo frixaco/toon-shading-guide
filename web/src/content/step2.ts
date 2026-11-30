@@ -28,11 +28,11 @@ export const step2 = {
       ${box('do', 'Do this (start the Skin tree fresh)', `<ol>
         <li>Delete everything except Material Output.</li>
         <li>Add a <b>Diffuse BSDF</b> and set its Color to <b>pure white</b> (V = 1).</li>
-        <li><kbd>Shift A</kbd> → <b>Converter</b> → <b>Shader to RGB</b>. Wire Diffuse <b>BSDF</b> → Shader to RGB <b>Shader</b>.</li>
+        <li><kbd>Shift A</kbd> → <b>Color</b> → <b>Shader to RGB</b>. Wire Diffuse <b>BSDF</b> → Shader to RGB <b>Shader</b>.</li>
         <li>To <i>see</i> the measurement, temporarily drag Shader to RGB's <b>Color</b> straight into Material Output <b>Surface</b>.
           (Blender treats a colour plugged into Surface as a surface that glows with that colour.)</li>
       </ol>`)}
-      ${shot('s2_measure', 'Diffuse BSDF (white) → Shader to RGB.')}
+      ${shot('s2_measure', 'Diffuse BSDF (white) → Shader to RGB → Surface (temporary).')}
       ${box('why', 'Why a WHITE Diffuse, and why no texture here?', `
         <p>We want to measure <b>only the light</b>. A white surface keeps 100% of it, so the output equals \"light arriving\" exactly:
         1.0 facing the sun, cos(angle) elsewhere, 0 on the dark side. Plug the texture in here and the measurement would mix in the skin colour,
@@ -42,20 +42,20 @@ export const step2 = {
     `),
     sec({ mode: 'toon2', stage: 'ramp', pink: false, label: 'Measurement → Color Ramp (Constant): two tones' }, `
       <h2>2.3 Snap it: Color Ramp set to Constant</h2>
-      <p>A <b>Color Ramp</b> is a lookup table. You give it a number from 0 to 1 (<b>Fac</b>), it finds that spot on its colour bar,
+      <p>A <b>Color Ramp</b> is a lookup table. You give it a number from 0 to 1 (<b>Factor</b>), it finds that spot on its colour bar,
       and it gives back the colour there. Normally it blends smoothly between its stops. With interpolation set to <b>Constant</b> it doesn't blend at all.
       Each stop's colour holds until the next stop. That's a staircase, and a two-step staircase is exactly our yes/no.</p>
       ${box('do', 'Do this', `<ol>
-        <li><kbd>Shift A</kbd> → <b>Converter</b> → <b>Color Ramp</b>. Wire Shader to RGB <b>Color</b> → Color Ramp <b>Fac</b>.</li>
+        <li><kbd>Shift A</kbd> → <b>Color</b> → <b>Color Ramp</b>. Wire Shader to RGB <b>Color</b> → Color Ramp <b>Factor</b>.</li>
         <li>Change the interpolation dropdown from <i>Linear</i> to <b>Constant</b>.</li>
         <li>Click the left stop (position 0) and set its colour to grey: in the colour picker switch to the <b>RGB</b> tab and type <code>0.363</code> into R, G and B.
           (Use the RGB tab, not HSV or Hex. RGB fields are the linear numbers the renderer uses, while Hex and V are screen-curved.)</li>
         <li>Click the right stop (white) and set <b>Pos</b> to <code>0.15</code>.</li>
       </ol>`)}
-      ${shot('s2_ramp', 'Shader to RGB · Color → Color Ramp · Fac. Constant interpolation; grey stop at 0, white stop at 0.15.')}
+      ${shot('s2_ramp', 'Shader to RGB · Color → Color Ramp · Factor. Constant interpolation; grey stop at 0, white stop at 0.15.')}
       ${widget('ramp')}
       ${box('num', 'A colour plugged into a number socket', `
-        <p>Fac is grey ${s('float')}, one number, but we plugged in a yellow ${s('color')} three-number colour. Blender converts it automatically using
+        <p>Factor is grey ${s('float')}, one number, but we plugged in a yellow ${s('color')} three-number colour. Blender converts it automatically using
         <b>brightness as your eye sees it</b>: 21% of red + 72% of green + 7% of blue. (I measured this in Blender: a pink light
         (1, 0.35, 0.65) at half strength gave 0.255, matching that formula exactly.) Keep this in mind for section 2.6.</p>`)}
       ${box('why', 'Why the stop at 0.15?', `
@@ -101,13 +101,13 @@ export const step2 = {
     sec({ mode: 'toon2', stage: 'final', pink: true, label: 'Step 2 tree with a second, pink sun added', ...REF }, `
       <h2>2.6 The catch: add a second light</h2>
       <p>The Unity scene has three coloured lights. So try a second sun: pink (1, 0.35, 0.65), strength π, coming from the other side
-      (rotation X <code>71.2</code>, Y <code>0</code>, Z <code>119.1</code>). It's already in <code>step2.blend</code>, hidden: unhide \"Pink Sun\".
+      (rotation X <code>71.2</code>, Y <code>0</code>, Z <code>119.1</code>). It's already in <code>step2.blend</code>, hidden: in the Outliner, click the <b>eye</b> (viewport) and <b>camera</b> (render) icons next to \"Pink Sun\".
       In the 3D view, <b>Pink sun</b> is now ticked.</p>
       <p>Look closely. The <b>floor</b> turned pink, because it still uses a plain Diffuse BSDF and simply reflects whatever light arrives.
       The <b>body</b> didn't turn pink at all. Its lit area just <b>grew</b>, and grey shadow is left only where neither sun reaches. Two reasons:</p>
       <ol>
         <li><b>Shader to RGB adds all lights into one measurement.</b> After the addition, the node tree can't tell \"lit by the white sun\" from \"lit by the pink sun\".</li>
-        <li><b>The colour is squashed into one number</b> when it enters Fac (21% red + 72% green + 7% blue, see 2.3). The pinkness is gone before the ramp sees it.
+        <li><b>The colour is squashed into one number</b> when it enters Factor (21% red + 72% green + 7% blue, see 2.3). The pinkness is gone before the ramp sees it.
           The ramp then paints its own white or grey.</li>
       </ol>
       ${box('why', 'The lesson', `

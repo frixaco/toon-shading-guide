@@ -37,20 +37,20 @@ export const step3 = {
         <li>Delete everything except Material Output.</li>
         <li><kbd>Shift A</kbd> → <b>Input</b> → <b>Geometry</b>. Its <b>Normal</b> ${s('vector')} is N.</li>
         <li><kbd>Shift A</kbd> → <b>Input</b> → <b>Light Evaluation</b>. Its <b>Direction</b> ${s('vector')} is L for the current lamp. Leave its dropdown on <i>Diffuse</i>.</li>
-        <li><kbd>Shift A</kbd> → <b>Utilities</b> → <b>Math</b> → <b>Vector Math</b>, set to <b>Dot Product</b>.
+        <li><kbd>Shift A</kbd> → <b>Utilities</b> → <b>Vector</b> → <b>Vector Math</b>, set to <b>Dot Product</b>.
           Wire Geometry <b>Normal</b> → first input, Light Evaluation <b>Direction</b> → second input.</li>
       </ol>`)}
       ${shot('s3_dot', 'Geometry · Normal and Light Evaluation · Direction → Vector Math (Dot Product).')}
       ${box('num', 'Can I see it in Blender?', `
         <p>Not on its own yet. Light Evaluation only has a value <i>inside</i> a Light Accumulation, because \"the current lamp\" only exists there.
         Once Light Accumulation is in (3.6) you can peek at any per-light number: wire it temporarily into <b>Diffuse Light</b>, with <b>Diffuse Color</b> white.
-        Light Accumulation clamps negative numbers to 0, so the far side shows black, not blue. The 3D view here paints negatives blue so you can see them.</p>`)}
+        Negative numbers show as black there, not blue. The 3D view here paints negatives blue so you can see them.</p>`)}
       <p>The 3D view shows the raw dot product for the white sun. White where the body faces it, black at the 90° line,
       <span style=\"color:var(--blue)\">blue</span> where it faces away. The values there go down to −1.</p>
     `),
     sec({ mode: 'remap', label: 'Dot × 0.5 + 0.5: the whole range squeezed into 0…1' }, `
       <h2>3.3 Make room for the dark side: × 0.5 + 0.5</h2>
-      <p>The dot product runs from −1 to 1, but a Color Ramp's Fac only covers 0 to 1. Anything below 0 piles up at the left end.
+      <p>The dot product runs from −1 to 1, but a Color Ramp's Factor only covers 0 to 1. Anything below 0 piles up at the left end.
       The whole back half of the body would become one value, and you could never place a stop there.</p>
       <p>The fix is to squeeze −1…1 into 0…1: <b>multiply by 0.5, then add 0.5</b>. −1 becomes 0, 0 becomes 0.5, and 1 stays 1.
       Nothing is lost. The \"sideways to the light\" line now sits at 0.5 in the middle of the ramp.
@@ -66,9 +66,9 @@ export const step3 = {
       <h2>3.4 Snap it again</h2>
       ${box('do', 'Do this', `<ol>
         <li>Add a <b>Color Ramp</b>, <b>Constant</b>, grey stop <code>0.363</code> at 0, white stop at <b>0.575</b>.</li>
-        <li>Wire the Multiply Add <b>Value</b> → Color Ramp <b>Fac</b>.</li>
+        <li>Wire the Multiply Add <b>Value</b> → Color Ramp <b>Factor</b>.</li>
       </ol>`)}
-      ${shot('s3_ramp', 'Multiply Add · Value → Color Ramp · Fac (Constant, white stop at 0.575).')}
+      ${shot('s3_ramp', 'Multiply Add · Value → Color Ramp · Factor (Constant, white stop at 0.575).')}
       ${box('why', 'Why 0.575 now, not 0.15?', `
         <p>We want the <i>same</i> shadow edge as step 2: the place where cos(angle) = 0.15. But we squeezed the scale, so 0.15 moved:
         0.15 × 0.5 + 0.5 = <b>0.575</b>. Same edge, new address. You can confirm it in the 3D view: the edge sits where it did in step 2.</p>`)}
@@ -104,13 +104,14 @@ export const step3 = {
       which is why it goes into its own <b>Diffuse Color</b> input and not into the per-light wiring.</p>
       ${box('why', 'Why set Glossy and Transmission Color to black?', `
         <p>Light Accumulation has two more slots: Glossy (shiny reflections) and Transmission (light passing through).
-        Their Color inputs say how much of each reaches the pixel, and black means none. We only want our diffuse toon light, so both are off.</p>`)}
+        Their Color inputs say how much of each reaches the pixel. Their Light inputs are empty here, so they add nothing anyway;
+        black Color just makes sure of it. We only want our diffuse toon light. (Step 10 turns Glossy back on to carry the rim.)</p>`)}
       ${shot('s3_viewport', 'Blender\'s viewport at the end of step 3.')}
       <p>Turn on <b>Compare with Blender render</b>: the bands match EEVEE.</p>
     `),
     sec({ mode: 'toon3', stage: 'final', pink: true, label: 'Step 3 tree with both suns: each paints its own bands', ...REF }, `
       <h2>3.7 Now try two lights again</h2>
-      <p>Unhide the <b>Pink Sun</b> in <code>step3.blend</code>. In the 3D view it's switched on for you. Compare with step 2's two-sun picture:</p>
+      <p>Switch on the <b>Pink Sun</b> in <code>step3.blend</code> (Outliner: its eye and camera icons). In the 3D view it's switched on for you. Compare with step 2's two-sun picture:</p>
       <ul>
         <li>The pink sun makes its <b>own</b> lit and shadow bands, on the side it shines on, in <b>pink</b>.</li>
         <li>Where both suns reach, their bands <b>add</b>: white + pink gives a brighter, pink-tinted white.</li>
