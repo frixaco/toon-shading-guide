@@ -105,7 +105,7 @@ export const step1 = {
       <h2>1.5 Give it its colours: Image Texture</h2>
       ${box('do', 'Do this', `<ol>
         <li><kbd>Shift A</kbd> → <b>Texture</b> → <b>Image Texture</b>. Click <b>Open</b> and pick
-          <code>body_Color.png</code> from <code>unity-sr\\blender\\textures\\</code>.</li>
+          <code>body_Color.png</code> from the model's texture folder.</li>
         <li>Drag its yellow <b>Color</b> ${s('color')} into the Diffuse BSDF's <b>Color</b> ${s('color')}.</li>
         <li>Check <b>Color Space</b> says <b>sRGB</b>.</li>
         <li>In the <b>Sweater</b> material, also replace the Principled BSDF with a Diffuse BSDF (as in 1.4), then add <code>Sweater_Color.jpg</code> the same way. The Floor already has a grey Diffuse BSDF.</li>

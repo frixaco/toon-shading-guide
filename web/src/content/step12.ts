@@ -12,10 +12,10 @@ export const step12 = {
       ${box('do', 'Do this', `<ol>
         <li>View Layer → Passes → Light: tick <b>Ambient Occlusion</b>, and set <b>Occlusion Distance</b> below it to <code>0.25 m</code>.</li>
         <li>Compositor: Math Power AO² → Mix Color (Mix) with Factor = that, A = <code>(0.776, 0.427, 0.427)</code>, B = white.</li>
-        <li>Mix Color (Multiply), Factor = <code>toon_mask</code>, A = the image after the toon Mix, B = the tint. Insert it before the fog.</li>
+        <li>Mix Color (Multiply), Factor 1, A = the saturation result, B = the tint. Insert it between the saturation Mix and the toon_mask Add, so only the character is tinted.</li>
       </ol>`)}
       ${shot('s12_aopass', 'View Layer → Passes → Light: Ambient Occlusion on, Occlusion Distance 0.25 m.', 'narrow')}
-      ${shot('s12_ao', 'AO² → lerp(SSAO colour, white) → multiplied in, only on toon pixels.')}
+      ${shot('s12_ao', 'AO² → lerp(SSAO colour, white) → multiplied into the toon colour, before the Add.')}
       ${box('num', 'Why AO²', `<p>EEVEE's AO and HDRP's SSAO estimate the same thing in different ways and come out at different strengths. Squaring makes EEVEE's crease values darker
       (0.8 → 0.64) and matches the strength of the Unity render; it doesn't change where the occlusion is.</p>`)}
     `),
@@ -60,25 +60,65 @@ export const step12 = {
       </ol>`)}
       ${shot('s12_aces', 'Color Management → View: ACES 1.3.', 'narrow')}
       ${box('do', 'Render the final image', `<ol>
-        <li>Render properties → <b>Sampling</b> → Render: <code>64</code>. (16 was enough for test renders.) EEVEE averages that many slightly shifted renders per pixel.</li>
+        <li>Render properties → <b>Sampling</b> → Render: <code>64</code>, Viewport: <code>64</code>. (16 was enough for test renders.) EEVEE averages that many slightly shifted renders per pixel; the viewport does the same once the view stops moving.</li>
         <li>Render properties → <b>Film</b> → <b>Filter Size</b>: <code>1.50 px</code>, Blender's default. It sets how wide each sample spreads into its neighbours.
           At <b>0</b> every sample lands in exactly one pixel, so edges stay jagged and the image looks pixelated at <i>any</i> sample count.</li>
         <li>Output properties: <code>1469 × 985</code>, 100 %, File Format <b>PNG</b>, RGB, 8-bit, so the ACES view is baked into the file. <b>Post Processing → Compositing</b> stays on.</li>
         <li><kbd>F12</kbd>, then <b>Image → Save As</b>.</li>
       </ol>`)}
-      ${shot('s12_samples', 'Render → Sampling: Viewport 16, Render 64.', 'narrow')}
+      ${shot('s12_samples', 'Render → Sampling: Viewport 64, Render 64.', 'narrow')}
       ${shot('s12_filter', 'Render → Film: Filter Size 1.50 px.', 'narrow')}
-      ${box('num', 'Comparing with Unity pixel by pixel', `<p>Unity's camera here has no anti-aliasing. For a pixel comparison, render with Filter Size 0 and 1 sample, so both images have the same hard edges.
+      ${box('num', 'Comparing with Unity pixel by pixel', `<p>Unity's camera here has no anti-aliasing. For a pixel comparison, render with Filter Size 0, 1 sample and shadow Jitter off (12.5), so both images have the same hard edges.
       For the picture you keep, use 64 and 1.5.</p>`)}
       <p>Turn on Compare and wipe across. This is the final Blender render; below is Unity's.</p>
       ${img('/goal/unity_final.png', 'The target: the Unity original.')}
       ${shot('s12_viewport', 'Blender\'s viewport at the end: the whole chain, live, with the viewport compositor on.')}
-      ${box('num', 'How close', `<p>Measured pixel by pixel against the Unity frame (Filter 0, 1 sample, as above), the average difference is 7.7 levels out of 255, the same as the full port built earlier in this project (ToonRain.blend).
-      Part of what remains is in the matcap, although our tree follows Unity's code (<code>uv = mul(V, N).xy × 0.5 + 0.5</code>):
-      an earlier port build whose matcap read one fixed value by mistake came out at 7.5.</p>`)}
     `),
     sec({ mode: 'toon', lv: 123, cam: 'shot', label: 'Final: ACES 1.3 view transform', ref: 's12_final' }, `
-      <h2>12.5 The whole design, as decisions</h2>
+      <h2>12.5 Clean edges at any zoom</h2>
+      <p>Zoom into a render and edges can show stair steps. Each cause has its own fix, so more samples alone often do nothing:</p>
+      <ul>
+        <li><b>Filter Size 0</b>: no sample spreads into a neighbour pixel. Fixed in 12.4 (1.5 px).</li>
+        <li><b>Mixing passes by a mask</b>: the compositor puts the steps back after anti-aliasing. Fixed in 9.5 by dividing by coverage and adding.</li>
+        <li><b>The shadow map</b>: the toon shadow edge is hard, so the shadow map's texels show as steps. Every sample sees the same map, so samples can't average them away.</li>
+        <li><b>Texture resolution</b>: when one texel covers several pixels (4K renders, close-ups), painted lines show the texel grid.</li>
+      </ul>
+      ${box('do', 'Do this', `<ol>
+        <li>Each spot lamp → Light properties → <b>Shadow</b>: tick <b>Jitter</b>, and set <b>Resolution Limit</b> to <code>0.0005 m</code>. Jitter moves the shadow map a little for every sample, so the samples average the steps into a smooth edge. The smaller limit gives a finer map to start from.</li>
+        <li>Render properties → <b>Performance</b> → Viewport: <b>Pixel Size 1×</b>. Automatic renders the viewport at half resolution on high-DPI screens.</li>
+        <li>Optional, per computer: Edit → Preferences → <b>Viewport</b> → Quality: <b>Anti-Aliasing</b> 32 samples, for the solid and overlay drawing.</li>
+      </ol>`)}
+      ${shot('s12_jitter', 'Spot lamp → Shadow: Jitter on, Resolution Limit 0.0005 m.', 'narrow')}
+      ${shot('s12_pixelsize', 'Render → Performance → Viewport: Pixel Size 1×.', 'narrow')}
+      ${box('do', 'For close-ups: upscale the textures', `<p>For a close-up at 4K, a 2048 px texture is too coarse. Upscale it 2× (4× for small maps) with an upscaler trained on drawn art:
+      for example Upscayl's <b>Digital Art</b> model. Check that the upscaled copy keeps the alpha channel. Point each Image Texture at the copy, and keep the originals.</p>`)}
+      ${box('num', 'What you can not fix', `<p>A PNG or a video frame is a grid of pixels. Past 100 % zoom, every viewer shows them as squares.
+      The aim is that edges are smooth at 100 %: a 1 to 3 pixel soft transition, not a staircase. With the steps above, a render at 100 % comes out within 2 levels on average of the same frame rendered at 4× size and scaled down.
+      Rendering at 200 % and scaling down still helps a little more, at 4× the render time.</p>`)}
+      ${box('num', 'Comparing with Unity', `<p>Jitter changes the shadow a little per sample. For the 1-sample comparison in 12.4, turn Jitter off again.</p>`)}
+    `),
+    sec({ mode: 'toon', lv: 123, cam: 'shot', label: 'Final: ACES 1.3 view transform', ref: 's12_final' }, `
+      <h2>12.6 Making it reusable</h2>
+      <p>The tree is now built for two materials, and every dial is a number typed into some node in the middle of it. To use the look on another character, a prop or a set, pack it the way you would pack code into a function:</p>
+      ${box('do', 'Do this', `<ol>
+        <li>In the Skin material, select every node except the Image Texture and the Material Output, and press <kbd>Ctrl G</kbd>. Blender moves them into a <b>node group</b>; the wires that crossed the selection become the group's inputs and outputs. <kbd>Tab</kbd> enters and leaves the group.</li>
+        <li>Inside, in the sidebar (<kbd>N</kbd> → <b>Group</b>), add an input for each dial you want to change per material: Shadow Threshold and Hardness (step 4), the shadow tone (step 4), Matcap strength (step 6), Saturation (step 9), the rim colour and shape (step 10). Wire each one to the node that held the number.</li>
+        <li>In the Sweater material, delete the same nodes and add the group instead (<kbd>Shift A</kbd> → <b>Group</b>). Set its inputs to the Sweater's values.</li>
+        <li>Do the same in the compositor: group the toon rebuild (9.5 to 10) so another scene gets it in one node.</li>
+        <li>Right-click the group in the Outliner (Blender File view) or in the Asset Browser → <b>Mark as Asset</b>. Save the file in a folder you add under Preferences → File Paths → <b>Asset Libraries</b>. Now you can drag it into any file.</li>
+      </ol>`)}
+      <p>A node group works like a shared function: every material that uses it runs the same nodes. Fix a bug inside once and every material gets the fix.
+      The outline group from step 7 is already built this way.</p>
+      ${box('warn', 'What comes along with the material', `<ul>
+        <li><b>Three lamps.</b> The weights are packed into R, G and B (9.3). Only lamps with the custom properties of 8.1 light toon surfaces; a plain Blender lamp does nothing there.
+          Copy the lamps into the new scene with the material, then place them for the new character. Rotate them freely: the drivers keep <code>fwd</code> in step. Do not parent them; the drivers read the lamp's own rotation.</li>
+        <li><b>The passes, the AOVs and the compositor</b> (9.4 to 12.3). The material alone shows black. The View Layer passes and Shader AOVs are per view layer, so add them in the new scene too.</li>
+        <li><b>Hard cutouts only.</b> For hair cards or lace, cut the surface where the texture's alpha is below 0.5 (Math Greater Than → the Factor of a Mix Shader between a Transparent BSDF and the toon shader).
+          Partial alpha would scale the light passes but not the AOVs. A material set to <b>Blended</b> (Material → Settings → Render Method) writes no AOVs, so it leaves the surface below it as it is.</li>
+      </ul>`)}
+    `),
+    sec({ mode: 'toon', lv: 123, cam: 'shot', label: 'Final: ACES 1.3 view transform', ref: 's12_final' }, `
+      <h2>12.7 The whole design, as decisions</h2>
       <p>Every node in the final tree is the answer to one question. If you can ask the questions, you can rebuild it, or design a different look:</p>
       <table>
         <tr><th>Question</th><th>Answer here</th><th>Step</th></tr>
@@ -94,6 +134,7 @@ export const step12 = {
         <tr><td>How vivid?</td><td>saturation 1.94 skin / 1.46 sweater</td><td>9</td></tr>
         <tr><td>Edges?</td><td>rim from 1 − N·V, only on the lit side</td><td>10</td></tr>
         <tr><td>Contact shadows?</td><td>AO as a red tint, not darkening</td><td>12</td></tr>
+        <tr><td>Clean edges?</td><td>premultiplied compositing, Filter 1.5, shadow jitter, enough texels</td><td>9, 12</td></tr>
         <tr><td>The photograph?</td><td>long lens, faint fog, far-only DOF, vignette, grade, ACES</td><td>11, 12</td></tr>
       </table>
       <p>Two principles cover almost all of it. <b>Order is the design</b>: snap before or after adding, multiply before or after the strength dial.

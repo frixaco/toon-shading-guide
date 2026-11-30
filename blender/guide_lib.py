@@ -877,6 +877,13 @@ def s9_aov(k, tex):
     a.inputs["Value"].default_value = 1.0
     a = k.node("ShaderNodeOutputAOV", "AOV sat", label="AOV: toon_sat", aov_name="toon_sat")
     a.inputs["Value"].default_value = SAT[k.name]
+    # The compositor now paints the character (9.5). A near-black Diffuse Color keeps the Diffuse
+    # Direct pass, but the character adds ~nothing to Image. 0 would make EEVEE skip the lobe.
+    acc = k.get("Light Accumulation")
+    for l in list(acc.inputs["Diffuse Color"].links):
+        k.t.links.remove(l)
+    acc.inputs["Diffuse Color"].default_value = (1e-4, 1e-4, 1e-4, 1)
+    k.touched.add(acc.name)
 
 
 def s9_passes():
@@ -983,9 +990,23 @@ def s9_max():
 
 def s9_mask():
     k = Kit(comp_tree(), "comp")
-    mm = k.node("ShaderNodeMix", "Toon over Image", (540, 150), label="Image → toon, by toon_mask", data_type="RGBA", blend_type="MIX", clamp_factor=True)
-    k.link(k.get("Render Layers").outputs["toon_mask"], mm.inputs[0])
-    k.link(k.get("Render Layers").outputs["Image"], mm.inputs[A])
+    rl = k.get("Render Layers")
+    # Anti-aliasing averages each AOV over the pixel, so on an edge pixel toon_albedo is scaled by
+    # the coverage (toon_mask). Divide it back out, then add coverage x toon over Image.
+    cv_ = k.node("ShaderNodeMath", "Coverage", (-1300, -520), label="max(toon_mask, 0.001)", operation="MAXIMUM")
+    k.link(rl.outputs["toon_mask"], cv_.inputs[0])
+    cv_.inputs[1].default_value = 1e-3
+    inv = k.node("ShaderNodeMath", "1 / Coverage", (-1130, -520), label="1 / coverage", operation="DIVIDE")
+    inv.inputs[0].default_value = 1.0
+    k.link(cv_.outputs[0], inv.inputs[1])
+    ua = k.node("ShaderNodeVectorMath", "Albedo / Coverage", (-960, -520), label="toon_albedo / coverage", operation="SCALE")
+    k.link(rl.outputs["toon_albedo"], ua.inputs[0])
+    k.link(inv.outputs[0], ua.inputs["Scale"])
+    for i in range(3):
+        k.link(ua.outputs[0], k.get(f"albedo x hd {i + 1}").inputs[0])
+    mm = k.node("ShaderNodeMix", "Toon over Image", (540, 150), label="Image + toon_mask x toon", data_type="RGBA", blend_type="ADD", clamp_factor=True)
+    k.link(rl.outputs["toon_mask"], mm.inputs[0])
+    k.link(rl.outputs["Image"], mm.inputs[A])
     k.link(k.get("Max 123").outputs[0], mm.inputs[B])
     k.link(mm.outputs["Result"], comp_output(k))
     for scr in bpy.data.screens:
@@ -1011,7 +1032,10 @@ def s9_saturation():
     lu = k.node("ShaderNodeVectorMath", "Luma", (100, 300), label="· (0.2127, 0.7152, 0.0722) = luma", operation="DOT_PRODUCT")
     lu.inputs[1].default_value = (0.2126729, 0.7151522, 0.0721750)
     k.link(mx, lu.inputs[0])
-    k.link(k.get("Render Layers").outputs["toon_sat"], sm.inputs[0])
+    sc_ = k.node("ShaderNodeMath", "Sat / Coverage", (100, -50), label="toon_sat / coverage", operation="MULTIPLY")
+    k.link(k.get("Render Layers").outputs["toon_sat"], sc_.inputs[0])
+    k.link(k.get("1 / Coverage").outputs[0], sc_.inputs[1])
+    k.link(sc_.outputs[0], sm.inputs[0])
     k.link(lu.outputs["Value"], sm.inputs[A])
     return k.take()
 
@@ -1103,7 +1127,7 @@ def s10_rimpack(k, tex):
     k.link(rf.outputs[0], rc.inputs["Scale"])
     acc = k.get("Light Accumulation")
     k.link(rc.outputs["Vector"], acc.inputs["Glossy Light"])
-    acc.inputs["Glossy Color"].default_value = (1, 1, 1, 1)  # a black lobe is skipped, and its pass stays empty
+    acc.inputs["Glossy Color"].default_value = (1e-4, 1e-4, 1e-4, 1)  # not 0: a black lobe is skipped, and its pass stays empty
     rk = RIM["intensity"]
     a = k.node("ShaderNodeOutputAOV", "AOV rimA", label="AOV: toon_rimA", aov_name="toon_rimA")
     a.inputs["Color"].default_value = tuple(0.65 * rk * c for c in RIM["color"]) + (1,)
@@ -1127,14 +1151,20 @@ def s10_comp():
     k.get("Max 123").location = (110, 60)
     r = k.node("CompositorNodeSeparateColor", "R", (-1200, -750), label="per-light rim weights R")
     k.link(rl.outputs["Glossy Direct"], r.inputs[0])
+    rims = {}
+    for j, nm in enumerate(("toon_rimA", "toon_rimB")):  # same coverage divide as toon_albedo (9.5)
+        u = k.node("ShaderNodeVectorMath", nm + " / Coverage", (-1200, -1450 - j * 180), label=nm + " / coverage", operation="SCALE")
+        k.link(rl.outputs[nm], u.inputs[0])
+        k.link(k.get("1 / Coverage").outputs[0], u.inputs["Scale"])
+        rims[nm] = u.outputs[0]
     for i in range(3):
         y = 350 - i * 300
         hd = k.get(f"hd {i + 1}")
         rb = k.node("ShaderNodeVectorMath", f"rimB x hd {i + 1}", (-1000, -700 - i * 220), label="rimB x hd_color", operation="MULTIPLY")
-        k.link(rl.outputs["toon_rimB"], rb.inputs[0])
+        k.link(rims["toon_rimB"], rb.inputs[0])
         k.link(hd.outputs[0], rb.inputs[1])
         ra = k.node("ShaderNodeVectorMath", f"rim colour {i + 1}", (-800, -700 - i * 220), label="+ rimA", operation="ADD")
-        k.link(rl.outputs["toon_rimA"], ra.inputs[0])
+        k.link(rims["toon_rimA"], ra.inputs[0])
         k.link(rb.outputs[0], ra.inputs[1])
         rw = k.node("ShaderNodeVectorMath", f"rim {i + 1}", (-600, -700 - i * 220), label=f"x R.{'RGB'[i]}", operation="SCALE")
         k.link(ra.outputs[0], rw.inputs[0])
@@ -1272,17 +1302,18 @@ def s12_ao():
     vl.use_pass_ambient_occlusion = True
     vl.eevee.ambient_occlusion_distance = AO_DIST
     k = Kit(comp_tree(), "comp")
-    p = k.node("ShaderNodeMath", "AO^2", (560, -150), label="AO²", operation="POWER")
+    p = k.node("ShaderNodeMath", "AO^2", (360, -250), label="AO²", operation="POWER")
     p.inputs[1].default_value = AO_POWER
     k.link(k.get("Render Layers").outputs["Ambient Occlusion"], p.inputs[0])
-    t = k.node("ShaderNodeMix", "AO colour", (700, -100), label="lerp(SSAO colour, white, AO²)", data_type="RGBA", blend_type="MIX", clamp_factor=True)
+    t = k.node("ShaderNodeMix", "AO colour", (540, -150), label="lerp(SSAO colour, white, AO²)", data_type="RGBA", blend_type="MIX", clamp_factor=True)
     t.inputs[A].default_value = SSAO_COLOR + (1,)
     t.inputs[B].default_value = (1, 1, 1, 1)
     k.link(p.outputs[0], t.inputs[0])
-    x = k.node("ShaderNodeMix", "AO Tint", (700, 150), label="x tint, toon pixels only", data_type="RGBA", blend_type="MULTIPLY", clamp_factor=True)
-    k.link(k.get("Render Layers").outputs["toon_mask"], x.inputs[0])
+    x = k.node("ShaderNodeMix", "AO Tint", (540, 150), label="toon x tint", data_type="RGBA", blend_type="MULTIPLY", clamp_factor=True)
     k.link(t.outputs["Result"], x.inputs[B])
-    comp_insert(k, k.get("Toon over Image").outputs["Result"], x, x.inputs[A], x.outputs["Result"])
+    # The tint goes on the toon colour, before it is added over Image, so only the character gets it.
+    comp_insert(k, k.get("Saturation").outputs["Result"], x, x.inputs[A], x.outputs["Result"])
+    k.get("Toon over Image").location = (760, 150)
     for nd in ("Height Fog", "Depth of Field", "z - near", "coc01", "CoC", "Bokeh Image", "Group Output"):
         n = k.get(nd)
         n.location = (n.location[0] + 250, n.location[1])
@@ -1409,7 +1440,22 @@ def s12_aces():
 
 
 def s12_samples():
-    bpy.context.scene.eevee.taa_render_samples = 64  # the earlier steps use 16 to keep the refs quick
+    e = bpy.context.scene.eevee
+    e.taa_render_samples = 64  # the earlier steps use 16 to keep the refs quick
+    e.taa_samples = 64  # viewport: smooth edges once the view stops moving
+
+
+def s12_pixelsize():
+    bpy.context.scene.render.preview_pixel_size = "1"  # Automatic halves the viewport resolution on high-DPI screens
+
+
+def s12_jitter():
+    # The toon shadow is hard, so shadow-map texels show as stair steps. Jitter moves the shadow map
+    # every sample, so the samples average the steps away. A finer map (0.0005) leaves less to average.
+    for s in SPOTS:
+        ld = bpy.data.objects[s["name"]].data
+        ld.use_shadow_jitter = True
+        ld.shadow_maximum_resolution = 0.0005
 
 
 def s12_filter():
@@ -1459,7 +1505,9 @@ STEPS = {
          S("s12_grade", s12_grade, "scene", ("comp",)), S("s12_grade_group", lambda: set(), "scene", ("cgroup", "Color Adjustments")),
          S("s12_aces", s12_aces, "scene", ("props", "RENDER", None, "View Transform", "CM")),
          S("s12_samples", s12_samples, "scene", ("props", "RENDER", None, "Samples", None)),
-         S("s12_filter", s12_filter, "scene", ("props", "RENDER", None, "Filter Size", None))],
+         S("s12_filter", s12_filter, "scene", ("props", "RENDER", None, "Filter Size", None)),
+         S("s12_pixelsize", s12_pixelsize, "scene", ("props", "RENDER", None, "Pixel Size", None)),
+         S("s12_jitter", s12_jitter, "scene", ("props", "DATA", SPOTS[0]["name"], "Jitter", None))],
 }
 LAST = max(STEPS)
 

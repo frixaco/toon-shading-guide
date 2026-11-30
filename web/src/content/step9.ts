@@ -62,9 +62,10 @@ export const step9 = {
       </ul>
       ${box('do', 'Do this', `<ol>
         <li>In both materials add three <b>AOV Output</b> nodes with those names. Wire Color Power → toon_albedo's <b>Color</b>; type <code>1</code> into toon_mask's Value, and the saturation into toon_sat's.</li>
+        <li>Disconnect Color Power from Light Accumulation's <b>Diffuse Color</b>, and set Diffuse Color to <code>0.0001</code> (all three channels). 9.5 explains why.</li>
         <li><b>View Layer</b> properties → <b>Passes</b>: tick <b>Light → Diffuse → Light</b>. Under <b>Shader AOV</b> add <code>toon_albedo</code> (Color), <code>toon_mask</code> and <code>toon_sat</code> (Value).</li>
       </ol>`)}
-      ${shot('s9_aov', 'The three AOV Outputs.')}
+      ${shot('s9_aov', 'The three AOV Outputs. Diffuse Color is now a near-black constant.')}
       ${shot('s9_passes', 'View Layer → Passes: Diffuse Light on.', 'narrow')}
       ${shot('s9_aovs', 'View Layer → Shader AOV: toon_albedo (Color), toon_mask and toon_sat (Value).', 'narrow')}
     `),
@@ -83,16 +84,27 @@ export const step9 = {
       ${box('num', 'Keeping hd_color in one place', `<p>The RGB nodes in <code>step9.blend</code> have drivers that read each lamp's <code>hd_color</code>, so editing a lamp updates the compositor. One driver per channel, so nine in all: right-click one element of the lamp's <code>hd_color</code> → <b>Copy as New Driver</b>,
       then right-click the same channel of the RGB node's value → <b>Paste Driver</b>, and repeat for R, G and B. The RGB node's colour wheel can't show values above 1;
       its numbers are in the sidebar (<kbd>N</kbd> → Node).</p>`)}
-      <p>The rebuilt image is only valid where toon_mask is 1. Everywhere else, keep Blender's normal render:</p>
+      <p>The rebuilt image is only valid on the character. Everywhere else, keep Blender's normal render (the floor). The obvious way, a Mix by toon_mask, gives jagged, coloured edges. The reason is anti-aliasing:</p>
+      <ul>
+        <li>EEVEE renders each pixel many times with tiny shifts and <b>averages</b> every pass. On an edge pixel that is 40 % character, toon_mask is 0.4 and toon_albedo is 0.4 × the albedo.</li>
+        <li>Diffuse Direct is <i>not</i> scaled that way: only samples that hit the character write it, so it keeps the full weight W.</li>
+        <li>albedo × W is then 0.4 × too dark, and a Mix by 0.4 scales it again: a dark step along every edge.
+          And with Diffuse Color = albedo, Image held the character too, packed weights and all, which leaked in as a coloured fringe.</li>
+      </ul>
+      <p>The fix is the one compositing has always used for edges, <b>premultiplied colour</b>: treat toon_mask as the coverage, divide the averaged AOVs by it to get the real albedo back,
+      rebuild the toon colour, and <b>add</b> coverage × colour to an Image that holds only the floor. That is why Diffuse Color is now 0.0001: the character adds almost nothing to Image,
+      but the lobe stays alive (EEVEE skips a black lobe, and its pass with it).</p>
       ${box('do', 'Do this', `<ol>
-        <li><b>Mix Color</b>, blend Mix: Factor = <code>toon_mask</code>, A = Render Layers <b>Image</b>, B = the max → Group Output.</li>
+        <li>Math <b>Maximum</b>(toon_mask, 0.001) → Math <b>Divide</b> 1 / that. Call it 1 / coverage. (The 0.001 avoids dividing by 0 on the floor.)</li>
+        <li><b>Vector Math Scale</b> toon_albedo by 1 / coverage, and wire it into the three albedo × hd nodes instead of toon_albedo.</li>
+        <li><b>Mix Color</b>, blend <b>Add</b>: Factor = <code>toon_mask</code>, A = Render Layers <b>Image</b>, B = the max → Group Output.</li>
         <li>In the 3D viewport: Viewport Shading popover → <b>Compositor: Always</b>. Now Rendered view shows the compositor result live.</li>
       </ol>`)}
-      ${box('warn', 'From here on, the compositor must stay on', `<p>The raw render (Combined) is now albedo lit by packed weights, not a picture: only the compositor turns it into one.
+      ${box('warn', 'From here on, the compositor must stay on', `<p>In the raw render (Combined) the character is now almost black: only the compositor paints it.
       Leave <b>Compositing</b> ticked and the viewport compositor on <b>Always</b>, and look in <b>Rendered</b>.
       In <b>Material Preview</b> the character goes black: its HDRI lights have none of our custom properties.
       If you want Material Preview anyway, tick <b>Scene Lights</b> and <b>Scene World</b> in its shading popover (<code>step9.blend</code> has them ticked).</p>`)}
-      ${shot('s9_mask', 'Mix by toon_mask: floor from the normal render, character from the rebuild.')}
+      ${shot('s9_mask', 'toon_albedo / coverage into the rebuild, then Image + toon_mask × toon.')}
       ${box('why', 'Why max is the right look', `
         <p>max picks one lamp per pixel: the one that paints it brightest. Each region of the body belongs to one lamp and takes that lamp's colour cleanly, with a visible border where ownership changes.
         That's how a painter divides a figure into light zones. A sum blends every zone into a muddier, paler average.</p>`)}
@@ -103,10 +115,10 @@ export const step9 = {
       lerp at 0 lands on the grey, at 1 on the colour, and above 1 it <b>continues past the colour</b>, away from grey. Hue and brightness stay; only the distance from grey grows.</p>
       <p>L is <b>luma</b>, brightness as the eye weights it: 0.2127 R + 0.7152 G + 0.0722 B. Green counts most because our eyes are most sensitive to it.</p>
       ${box('do', 'Do this', `<ol>
-        <li>In the compositor, between the max and the toon_mask Mix: <b>Vector Math Dot Product</b> of the max with <code>(0.2127, 0.7152, 0.0722)</code>. That's L.</li>
-        <li><b>Mix Color</b>, blend Mix, <b>Clamp Factor off</b>: Factor = <code>toon_sat</code>, A = L, B = the max.</li>
+        <li>In the compositor, between the max and the Add: <b>Vector Math Dot Product</b> of the max with <code>(0.2127, 0.7152, 0.0722)</code>. That's L.</li>
+        <li><b>Mix Color</b>, blend Mix, <b>Clamp Factor off</b>: Factor = <code>toon_sat</code> × 1 / coverage (one Math Multiply; toon_sat is an AOV, so it is averaged too), A = L, B = the max.</li>
       </ol>`)}
-      ${shot('s9_saturation', 'Luma, then lerp(luma, colour, toon_sat), before the mask Mix.')}
+      ${shot('s9_saturation', 'Luma, then lerp(luma, colour, toon_sat / coverage), before the Add.')}
       ${box('why', 'Why Clamp Factor off?', `<p>Clamped, a factor of 1.939 becomes 1 and nothing happens. Extrapolation is the whole point.</p>`)}
       <p>Compare: the skin colour zones are now vivid and distinct. This is the look of the Unity original, still without rim light and the camera finish.</p>
       ${shot('s9_viewport', 'Blender\'s viewport at the end of step 9, with the viewport compositor on.')}

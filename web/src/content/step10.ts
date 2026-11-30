@@ -56,17 +56,18 @@ export const step10 = {
       The material can't use the lamp's colour (step 9), so we pack again, into the <b>Glossy</b> slot of Light Accumulation, which has its own pass:</p>
       ${box('do', 'Do this', `<ol>
         <li>Math Multiply rim × <b>Shadow Strength</b>, then × <b>Toon Falloff</b>. Then <code>channel</code> × that → Light Accumulation <b>Glossy Light</b>.</li>
-        <li>Set <b>Glossy Color</b> to <b>white</b>.</li>
+        <li>Set <b>Glossy Color</b> to <code>0.0001</code>, like Diffuse Color in 9.4.</li>
         <li>Two AOV Outputs, <code>toon_rimA</code> = 0.65 × 0.692 × rim colour and <code>toon_rimB</code> = 0.35 × 0.67 × 0.692 × rim colour (both constants).
           View Layer: tick <b>Specular → Light</b> and add both AOVs as Color.</li>
+        <li>In the compositor, Scale both by 1 / coverage, as toon_albedo in 9.5.</li>
       </ol>`)}
       ${shot('s10_rimpack', 'The finished Sweater tree. Top row: the rim weight, packed by channel into Glossy Light.')}
       ${shot('s10_passes', 'View Layer → Passes → Light: Specular Light on (that\'s the Glossy Direct pass).', 'narrow')}
       ${box('warn', 'Glossy Color must not be black', `<p>In step 3 we set it to black to switch glossy off. EEVEE skips a lobe whose colour is black entirely, and then its pass stays empty
-      even though Glossy Light is wired. White keeps the lobe alive. It adds nothing visible here because the Combined image is replaced by the compositor anyway.</p>`)}
+      even though Glossy Light is wired. 0.0001 keeps the lobe alive and adds almost nothing to Image, which the compositor now adds the toon colour onto.</p>`)}
       ${box('do', 'In the compositor', `<ol>
         <li><b>Separate Color</b> the <b>Glossy Direct</b> pass into R.R, R.G, R.B.</li>
-        <li>For each lamp: (rimA + rimB × hd<sub>i</sub>) × R channel <i>i</i>, added to light <i>i</i> before the max.</li>
+        <li>For each lamp: (rimA + rimB × hd<sub>i</sub>) × R channel <i>i</i>, added to light <i>i</i> before the max. Use the rimA and rimB divided by coverage.</li>
       </ol>`)}
       ${shot('s10_comp', 'Compositor: per-lamp rim colour × weight, added to each light before the max.')}
       <p>In the 3D view, drag <b>Rim threshold</b>: lower spreads the rim inward, higher pushes it to the very edge.</p>

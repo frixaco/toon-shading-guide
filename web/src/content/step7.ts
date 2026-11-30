@@ -24,7 +24,7 @@ export const step7 = {
       <h2>7.2 \"Draw only faces that point one way\": backface culling</h2>
       <p>Every triangle has a front and a back, decided by the order of its corners. <b>Backface culling</b> skips a triangle whenever its back is toward the camera.
       Unity's toon material has <code>Cull Back</code>, so it never draws the inside of open meshes such as the sweater. We match that on Skin and Sweater,
-      turn it on for the floor as well (the full port does too), and the outline material will need it to do its trick.</p>
+      turn it on for the floor as well, and the outline material will need it to do its trick.</p>
       ${box('do', 'Do this (Skin, Sweater and Floor)', `<ol>
         <li>Properties → <b>Material</b> tab → <b>Settings</b> → <b>Surface</b> → <b>Backface Culling</b>: tick <b>Camera</b>. (Type \"Backface\" into the search box to find it.)</li>
       </ol>`)}
@@ -40,7 +40,7 @@ export const step7 = {
       <h2>7.3 Building the shell with Geometry Nodes</h2>
       <p>The shell must follow the body when it's posed or edited, so we generate it with a <b>Geometry Nodes</b> modifier on a new empty object.
       Geometry Nodes are node trees that compute <i>geometry</i> instead of colour: each node takes a mesh and returns a changed mesh.</p>
-      <p>We build it once, as a group that works on <b>any</b> character, not only this one: the same <code>SR_Outline</code> group the full port uses.</p>
+      <p>We build it once, as a group that works on <b>any</b> character, not only this one.</p>
       ${box('do', 'Do this', `<ol>
         <li><kbd>Shift A</kbd> in the 3D viewport → <b>Mesh</b> → any mesh, rename it <code>Body_Outline</code>, then in Edit Mode delete all its vertices. It's just a container.</li>
         <li>Object properties → <b>Visibility</b> → <b>Ray Visibility</b>: untick <b>Shadow</b>. (The shell sits a millimetre outside the skin and would shadow it.)</li>

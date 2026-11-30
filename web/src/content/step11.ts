@@ -42,9 +42,9 @@ export const step11 = {
           type <b>Transform Channel</b>, Object <code>Shot Camera</code>, <b>X / Y / Z Location</b>, <b>World Space</b>, expression = the variable.</li>
         <li>The \"density at camera\" Multiply (σ<sub>camera</sub> = (1/80) · e<sup>−(camera height − base)/H</sup> = 0.0117 here) gets the driver
           <code>0.0125*exp(-(cz-0.0)/7.23825)</code>, with <code>cz</code> = Shot Camera's Z Location in world space.</li>
-        <li>Insert the group right after the toon_mask Mix. Wire Render Layers <b>Position</b> → its Position input.</li>
+        <li>Insert the group right after the toon_mask Add. Wire Render Layers <b>Position</b> → its Position input.</li>
       </ol>`)}
-      ${shot('s11_fog', 'The fog group, inserted after the mask Mix. Position comes from the Position pass.')}
+      ${shot('s11_fog', 'The fog group, inserted after the toon_mask Add. Position comes from the Position pass.')}
       ${shot('s11_fog_group', 'Inside HDRP Height Fog: ray length, slope, the closed-form integral, then image × e^(−depth).')}
       ${box('num', 'How much it does here', `<p>The character is about 1.7 m from the camera: T ≈ e<sup>−1.7 × 0.0117</sup> ≈ 0.98, so 2% darker. The backdrop wall is further and loses a bit more.
       It's a small effect, but it's what separates the figure from the background slightly. Unity's fog also adds back light scattered toward the camera,
