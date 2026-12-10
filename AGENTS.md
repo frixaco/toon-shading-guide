@@ -1,6 +1,6 @@
 # Toon shading guide
 
-A step-by-step web guide (steps 0–12) that rebuilds SakuraRabbit's ToonRain toon look in Blender 5.3 EEVEE, from a bare mesh to the full shader, lights and compositor. Each step has text, Blender UI screenshots, a downloadable `.blend`, and a three.js 3D view that reproduces that step's math in the browser.
+A step-by-step web guide (steps 0–14) that rebuilds SakuraRabbit's ToonRain toon look in Blender 5.3 EEVEE, from a bare mesh to the full shader, lights and compositor, then adds hand-placed shadows (13) and a day look (14). Each step has text, Blender UI screenshots, a downloadable `.blend`, and a three.js 3D view that reproduces that step's math in the browser.
 
 Live: https://toon-guide-production.up.railway.app
 
@@ -32,7 +32,7 @@ These are read from the parent folder `C:\Users\frixa\stuff\unity-sr\` and are n
 
 The shell is PowerShell. Python exists only inside Blender:
 
-`$B = "C:\Users\frixa\blender-launcher\stable\blender-5.3.0-stable.02f0899d78e3\blender.exe"`
+`$B = "C:\Users\frixa\blender-launcher\stable\blender-5.3.1-stable.6dba84d904e6\blender.exe"`
 
 - Build `.blend` files, assets and refs (takes several minutes):
   `& $B -b --factory-startup --python-exit-code 1 --python blender\build_guide.py`

@@ -65,6 +65,8 @@ REFS = {
     10: {"end": [("s10_rim", False)]},
     11: {"s11_camera": [("s11_cam", False)], "s11_fog": [("s11_fog", False)], "end": [("s11_dof", False)]},
     12: {"s12_ao": [("s12_ao", False)], "s12_grade": [("s12_grade", False)], "end": [("s12_final", False)]},
+    13: {"end": [("s13_collar", False)]},
+    14: {"end": [("s14_day", False)]},
 }
 
 
@@ -116,6 +118,10 @@ data = dict(
     outlineWidth=G.OUTLINE_WIDTH, sat=G.SAT, rim=G.RIM, ssaoColor=list(G.SSAO_COLOR), fog=G.FOG,
     shotCamPos=T(G.SHOT["pos"]), grade=G.GRADE, sunAngleDeg=0.5,
     mS2AP0=G.M_S2AP0, mAP0AP1=G.M_AP0AP1, mAP1S=G.M_AP1S, ap1Luma=list(G.AP1_LUMA),
+    collar=dict(pos=T(G.COLLAR["loc"]), scale=[abs(c) for c in T(G.COLLAR["scale"])], edge=G.COLLAR["edge"]),
+    day=dict(hd=[list(G.DAY["hd"][s["name"]]) for s in G.SPOTS], lightIntensity=G.DAY["light_intensity"],
+             selfShadow=G.DAY["self_shadow"], satSkin=G.DAY["sat_skin"], floorGrey=G.DAY["floor_grey"],
+             floorEmit=list(G.DAY["floor_emit"])),
 )
 json.dump(data, open(os.path.join(GEN, "scene.json"), "w"), indent=1)
 print("## wrote scene.json")

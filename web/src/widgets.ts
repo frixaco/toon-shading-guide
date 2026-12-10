@@ -347,7 +347,63 @@ function falloff(host: HTMLElement) {
   new ResizeObserver(draw).observe(c); // draws now, and again when the label size changes
 }
 
-const ALL: Record<string, (h: HTMLElement) => void> = { lambert, ramp, dot, smooth, falloff };
+// ---------------------------------------------------------------- SDF face shadow: a painted answer to "when does this pixel go dark?"
+// A made-up map for a face seen from the front, light on the right of the picture. Each pixel stores the light angle,
+// as a fraction of 180°, at which it turns dark. The base is what a vertical cylinder would do (dark at 90° + the
+// surface's own angle); the artist adds a nose shadow and bends the lines around the cheeks.
+function sdf(host: HTMLElement) {
+  const W = 600, H = 300, P = 250, y0 = 34, xs = [30, 320];
+  const { c, g, font } = canvas(host, W, H);
+  legend(host, [['map value: black 0 … white 1', '#8a93a3'], ['the line where map = a', '#ffd54a']]);
+  const out = readout(host);
+  let th = 50;
+  const inFace = (u: number, v: number) => (u / 0.78) ** 2 + (v / 0.98) ** 2 < 1;
+  const map = (u: number, v: number) => {
+    const s = 0.5 + Math.asin(Math.max(-1, Math.min(1, u / 0.78))) / Math.PI;
+    const nose = Math.exp(-(((u + 0.09) / 0.08) ** 2) - (((v + 0.12) / 0.2) ** 2));
+    return Math.min(1, Math.max(0, s + 0.07 * v * v - 0.3 * nose));
+  };
+  const off = document.createElement('canvas');
+  off.width = off.height = P;
+  const og = off.getContext('2d')!;
+  const im = og.createImageData(P, P);
+  const shadow = SKIN.map((x) => x * GREY);
+  const paint = (lit: boolean, a: number, side: number) => {
+    for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) {
+      const u = (i / P) * 2 - 1, v = 1 - (j / P) * 2, k = (j * P + i) * 4;
+      if (!inFace(u, v)) { im.data[k + 3] = 0; continue; }
+      const m = map(side * u, v); // light on the left: read the map mirrored
+      let col: number[];
+      if (!lit) col = Math.abs(m - a) < 0.007 ? [1, 0.84, 0.29] : [m, m, m].map((x) => x * x); // grey on screen ≈ m
+      else col = m > a ? SKIN : shadow;
+      col.forEach((x, q) => (im.data[k + q] = Math.round(srgb(x) * 255)));
+      im.data[k + 3] = 255;
+    }
+    og.putImageData(im, 0, 0);
+  };
+  const features = (x0: number) => {
+    g.fillStyle = 'rgba(40,30,30,0.8)';
+    for (const ex of [-0.33, 0.33]) { g.beginPath(); g.ellipse(x0 + (ex + 1) / 2 * P, y0 + 0.42 * P, 14, 8, 0, 0, 7); g.fill(); }
+    g.fillRect(x0 + P / 2 - 14, y0 + 0.78 * P, 28, 3);
+  };
+  const draw = () => {
+    g.clearRect(0, 0, W, H);
+    const a = Math.abs(th) / 180, side = th >= 0 ? 1 : -1;
+    paint(false, a, side); g.drawImage(off, xs[0], y0);
+    paint(true, a, side); g.drawImage(off, xs[1], y0); features(xs[1]);
+    font(); g.fillStyle = '#c9d1dc';
+    g.fillText(side > 0 ? 'the map' : 'the map, read mirrored (light on the left)', xs[0], 20);
+    g.fillText('the face: lit where map > a', xs[1], 20);
+    arrow(g, side > 0 ? xs[1] + P + 18 : xs[1] - 18, y0 + 40, side > 0 ? xs[1] + P - 8 : xs[1] + 8, y0 + 70, '#ffd54a');
+    const where = th === 0 ? 'in front of the face' : `${Math.abs(th)}° to the ${side > 0 ? 'right' : 'left'} of the nose`;
+    out.innerHTML = `Light ${where}: a = ${Math.abs(th)} / 180 = <b>${a.toFixed(2)}</b>. Every pixel whose map value is above ${a.toFixed(2)} is lit.
+      The shadow edge is the yellow line on the map, so its shape is whatever the artist painted, not what the mesh does.`;
+  };
+  slider(host, 'light angle around the head (°)', -170, 170, 1, th, (v) => { th = v; draw(); });
+  new ResizeObserver(draw).observe(c); // draws now, and again when the label size changes
+}
+
+const ALL: Record<string, (h: HTMLElement) => void> = { lambert, ramp, dot, smooth, falloff, sdf };
 export function mountWidgets(root: HTMLElement) {
   for (const h of root.querySelectorAll<HTMLElement>('[data-widget]')) {
     h.classList.add('widget');

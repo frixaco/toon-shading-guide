@@ -72,6 +72,12 @@ FOG = dict(mfp=80.0, base=0.0, maxh=50.0, maxd=70.0)
 DOF = dict(near=1.68, far=2.0, radius_1080=13.0)
 GRADE = dict(post_exposure=0.3, contrast=0.9, saturation=1.03)
 AO_DIST, AO_POWER = 0.25, 2.0
+# Step 13: an Empty whose stretched sphere marks the collar's shadow on the upper chest.
+COLLAR = dict(name="ShadowCollar", loc=Vector((0.0, -0.03, 1.10)), scale=Vector((0.18, 0.14, 0.08)), edge=0.9)
+# Step 14: day instead of night, with the values of Kay_ToonRain_bright.blend.
+DAY = dict(hd={"Spot Light (3)": (11.0, 10.3, 8.8), "Spot Light (1)": (6.5, 7.2, 8.4), "Spot Light (2)": (13.0, 11.5, 10.0)},
+           light_intensity=0.85, self_shadow=0.75, sat_skin=1.45, floor_grey=0.55, floor_emit=(0.5, 0.66, 0.82),
+           ssao=(0.92, 0.76, 0.74))
 
 
 # ------------------------------------------------------------------ scene
@@ -228,6 +234,7 @@ LAYOUT = {
     "AOV rimA": (-150, -1250), "AOV rimB": (-150, -1400),
     "N.V": (-2000, 450), "1 - N.V": (-1800, 450), "Rim Power": (-1600, 450), "Rim Edge": (-1380, 450),
     "Rim x Shade": (-980, 450), "Rim x Falloff": (-560, 450), "Rim x Channel": (-360, 450),
+    "Collar Coord": (-2000, 700), "Collar Distance": (-1800, 700), "Collar Edge": (-1600, 700), "x Collar": (-1300, 300),
 }
 
 
@@ -316,7 +323,7 @@ def normal_socket(k):
 
 
 class Sub:
-    """One sub-step. on: 'mats' (Skin then Sweater), 'sweater', 'floor', or 'scene'.
+    """One sub-step. on: 'mats' (Skin then Sweater), 'skin', 'sweater', 'floor', or 'scene'.
     shot: None, ('nodes', material), ('group', group name, material), ('comp',), ('geo', object),
     ('props', context, object, search, click_y) or 'auto' (= nodes of the first material it ran on)."""
 
@@ -1462,6 +1469,72 @@ def s12_filter():
     bpy.context.scene.render.filter_size = 1.5  # Blender's default; 0 gives jagged edges at any sample count
 
 
+# ================================================================== step 13: shadows placed by hand
+def s13_empty():
+    e = bpy.data.objects.new(COLLAR["name"], None)
+    e.empty_display_type = "SPHERE"
+    bpy.context.scene.collection.objects.link(e)
+    e.location, e.scale = COLLAR["loc"], COLLAR["scale"]
+
+
+def s13_mask(k, tex):
+    tc = k.node("ShaderNodeTexCoord", "Collar Coord", label="Texture Coordinate (Object: ShadowCollar)",
+                object=bpy.data.objects[COLLAR["name"]])
+    ln = k.node("ShaderNodeVectorMath", "Collar Distance", label="Length = distance in Empty units", operation="LENGTH")
+    k.link(tc.outputs["Object"], ln.inputs[0])
+    ed = k.node("ShaderNodeMapRange", "Collar Edge", label="outside? smoothstep(0.9, 1, d)", interpolation_type="SMOOTHSTEP", clamp=True)
+    ed.inputs["From Min"].default_value = COLLAR["edge"]
+    ed.inputs["From Max"].default_value = 1.0
+    k.link(ln.outputs["Value"], ed.inputs["Value"])
+
+
+def s13_combine(k, tex):
+    xm = k.node("ShaderNodeMath", "x Collar", label="x outside the collar shadow", operation="MULTIPLY")
+    k.link(k.get("Facing x Seeing").outputs["Value"], xm.inputs[0])
+    k.link(k.get("Collar Edge").outputs["Result"], xm.inputs[1])
+    k.link(xm.outputs["Value"], k.get("Shadow Strength").inputs[0])
+
+
+# ================================================================== step 14: night to day
+def s14_lamps():
+    for nm, hd in DAY["hd"].items():
+        bpy.data.objects[nm]["hd_color"] = list(hd)
+
+
+def s14_material(k, tex):
+    li, ss = DAY["light_intensity"], DAY["self_shadow"]
+    k.get("Light Weight").inputs[1].default_value = li
+    k.get("lc").inputs["Scale"].default_value = li
+    k.get("Light Weight").label = k.get("lc").label = f"x Light Intensity {li}"
+    k.get("Shadow Strength").inputs[1].default_value = ss
+    k.get("Shadow Strength").inputs[2].default_value = 1.0 - ss
+    k.get("Shadow Strength").label = f"x {ss} + {1.0 - ss:.2f}"
+    k.touched |= {"Light Weight", "lc", "Shadow Strength"}
+    if k.name == "Skin":
+        k.get("AOV sat").inputs["Value"].default_value = DAY["sat_skin"]
+        k.touched.add("AOV sat")
+    if k.has("AOV rimB"):  # the rim's light-coloured half was baked with the old Light Intensity (10.3)
+        k.get("AOV rimB").inputs["Color"].default_value = tuple(0.35 * li * RIM["intensity"] * c for c in RIM["color"]) + (1,)
+
+
+def s14_floor(k):
+    g = DAY["floor_grey"]
+    k.get("Light Accumulation").inputs["Diffuse Color"].default_value = (g, g, g, 1)
+    k.get("Emission").inputs["Color"].default_value = DAY["floor_emit"] + (1,)
+    k.touched |= {"Light Accumulation", "Emission"}
+
+
+def s14_comp():
+    k = Kit(comp_tree(), "comp")
+    k.get("AO colour").inputs[A].default_value = DAY["ssao"] + (1,)
+    k.get("Vignette").mute = True
+    return {"AO colour", "Vignette"}
+
+
+def s14_view():
+    bpy.context.scene.view_settings.view_transform = "Standard"
+
+
 # ================================================================== step table
 S = Sub
 STEPS = {
@@ -1508,6 +1581,12 @@ STEPS = {
          S("s12_filter", s12_filter, "scene", ("props", "RENDER", None, "Filter Size", None)),
          S("s12_pixelsize", s12_pixelsize, "scene", ("props", "RENDER", None, "Pixel Size", None)),
          S("s12_jitter", s12_jitter, "scene", ("props", "DATA", SPOTS[0]["name"], "Jitter", None))],
+    13: [S("s13_empty", s13_empty, "scene", ("props", "OBJECT", COLLAR["name"], "Transform", None)),
+         S("s13_mask", s13_mask, "skin"), S("s13_combine", s13_combine, "skin")],
+    14: [S("s14_lamps", s14_lamps, "scene", ("props", "OBJECT", "Spot Light (3)", "", "CUSTOM")),
+         S("s14_material", s14_material), S("s14_floor", s14_floor, "floor"),
+         S("s14_comp", s14_comp, "scene", ("comp",)),
+         S("s14_view", s14_view, "scene", ("props", "RENDER", None, "View Transform", "CM"))],
 }
 LAST = max(STEPS)
 
@@ -1517,8 +1596,8 @@ def iter_step(n):
     tex = textures()
     for sub in STEPS[n]:
         touched = set()
-        if sub.on in ("mats", "sweater"):
-            names = ("Skin", "Sweater") if sub.on == "mats" else ("Sweater",)
+        if sub.on in ("mats", "skin", "sweater"):
+            names = {"mats": ("Skin", "Sweater"), "skin": ("Skin",), "sweater": ("Sweater",)}[sub.on]
             for nm in names:
                 k = Kit(bpy.data.materials[nm], nm)
                 sub.fn(k, tex[nm])

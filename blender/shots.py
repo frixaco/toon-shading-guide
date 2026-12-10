@@ -89,7 +89,7 @@ def props(ctx, search):
 
 
 def target_mat(sub):
-    return {"mats": "Skin", "sweater": "Sweater", "floor": "Floor"}.get(sub.on)
+    return {"mats": "Skin", "skin": "Skin", "sweater": "Sweater", "floor": "Floor"}.get(sub.on)
 
 
 def gen():

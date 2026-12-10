@@ -8,7 +8,7 @@ import S from './generated/scene.json';
 
 export type Mode = 'ambient' | 'black' | 'lambert' | 'measure' | 'toon2' | 'dot' | 'remap' | 'toon3' | 'toon';
 /** Debug views of one intermediate value of the toon tree (white sun, or the spots from step 8). */
-export type Show = 'cel' | 'shade' | 'vis' | 'matcap' | 'falloff' | 'rim' | 'weights';
+export type Show = 'cel' | 'shade' | 'vis' | 'matcap' | 'falloff' | 'rim' | 'weights' | 'collar';
 export type Knob = 'hard' | 'matcap' | 'outline' | 'power' | 'rim';
 export interface ViewState {
   mode: Mode;
@@ -17,7 +17,8 @@ export interface ViewState {
   stage?: 'ramp' | 'tint' | 'final'; // toon2 / toon3: how far down the node chain
   /** toon: how far through the guide the tree is, e.g. 42 = end of step 4, 91 = step 9 "brightest wins".
    *  40 soft edge · 51 cast shadows · 61 matcap · 70 outline · 80 spotlights · 81 Color Power · 90 cap
-   *  91 max · 92 saturation · 100 normal map + rim · 110 Unity camera · 111 fog · 121 vignette · 122 grade · 123 ACES */
+   *  91 max · 92 saturation · 100 normal map + rim · 110 Unity camera · 111 fog · 121 vignette · 122 grade · 123 ACES
+   *  130 collar shadow Empty · 140 day look (step 14 lamps and dials, no vignette, Standard view) */
   lv?: number;
   show?: Show;
   knob?: Knob; // which slider the section offers
@@ -28,7 +29,7 @@ export interface ViewState {
 }
 
 const MODES: Mode[] = ['ambient', 'black', 'lambert', 'measure', 'toon2', 'dot', 'remap', 'toon3', 'toon'];
-const SHOWS: Show[] = ['cel', 'shade', 'vis', 'matcap', 'falloff', 'rim', 'weights'];
+const SHOWS: Show[] = ['cel', 'shade', 'vis', 'matcap', 'falloff', 'rim', 'weights', 'collar'];
 const KNOBS: Record<Knob, { label: string; min: number; max: number; step: number; def: number }> = {
   hard: { label: 'Hardness', min: 0, max: 0.98, step: 0.01, def: 0.688 },
   matcap: { label: 'Matcap strength', min: 0, max: 1, step: 0.01, def: S.matcapInt },
@@ -76,6 +77,7 @@ uniform sampler2D uSS0; uniform sampler2D uSS1; uniform sampler2D uSS2; uniform 
 uniform vec3 uSpP[3]; uniform vec3 uSpF[3]; uniform vec3 uSpHd[3]; uniform float uAS; uniform float uAO; uniform float uRS;
 uniform float uGrey; uniform float uTh2; uniform float uTh3; uniform float uFloorGrey; uniform vec3 uFloorEmit;
 uniform float uHard; uniform float uMcap; uniform float uPower; uniform float uRimTh; uniform float uSat;
+uniform vec3 uColP; uniform vec3 uColS; uniform float uColE; uniform float uLI; uniform float uSS;
 uniform sampler2D uMatcapTex; uniform sampler2D uNrmTex;
 uniform vec3 uFlat; uniform vec3 uFlatFloor; uniform vec2 uRes;
 uniform mat3 uS2AP0; uniform mat3 uAP0AP1; uniform mat3 uAP1S;
@@ -114,6 +116,10 @@ float spotVis(int i, vec3 P) {
   if (i == 1) return pcf(uSS1, uSSM1, P, ${SSM}.0, 0.0006);
   return pcf(uSS2, uSSM2, P, ${SSM}.0, 0.0006);
 }
+float collarOut(vec3 P) {                              // step 13: 0 inside the ShadowCollar Empty, 1 outside (skin only)
+  if (uLv < 130 || uIsSweater) return 1.0;
+  return smoothstep(uColE, 1.0, length((P - uColP) / uColS));
+}
 vec3 acesFit(vec3 c) {                                 // Stephen Hill's fit of ACES RRT + sRGB ODT
   const mat3 IN = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
   const mat3 OUT = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
@@ -129,7 +135,7 @@ vec3 post(vec3 col) {                                  // compositor + view tran
     float od = tc * (1.0 - exp(-k)) / k * (1.0 / 80.0) * exp(-cameraPosition.y / Hs);
     col *= exp(-od);
   }
-  if (uLv >= 121) {                                    // HDRP vignette
+  if (uLv >= 121 && uLv < 140) {                       // HDRP vignette (muted in the day look)
     vec2 d = pow(clamp(abs(gl_FragCoord.xy / uRes - 0.5) * 1.5, 0.0, 1.0), vec2(4.75));
     col *= pow(clamp(1.0 - dot(d, d), 0.0, 1.0), 5.0);
   }
@@ -140,7 +146,7 @@ vec3 post(vec3 col) {                                  // compositor + view tran
     float l = dot(x, vec3(0.2722287, 0.6740818, 0.0536895));
     col = uAP1S * mix(vec3(l), x, 1.03);
   }
-  if (uLv >= 123) col = acesFit(max(col, 0.0));
+  if (uLv >= 123 && uLv < 140) col = acesFit(max(col, 0.0)); // the day look uses Standard
   return col;
 }
 
@@ -160,9 +166,9 @@ vec3 toonSpots(vec3 N, vec3 P, vec3 V, vec3 albedo) {    // step 8 on: three HDR
   for (int i = 0; i < 3; i++) {
     vec3 L; float att = spotAtt(i, P, L);
     float fall = smoothstep(0.0, 1.0, min(att, 1.0));
-    float c = cel(N, L) * smoothstep(0.0, 1.0, spotVis(i, P));
-    float shade = c * 0.942 + 0.058;
-    vec3 lc = uSpHd[i] * 0.67;
+    float c = cel(N, L) * smoothstep(0.0, 1.0, spotVis(i, P)) * collarOut(P);
+    float shade = c * uSS + 1.0 - uSS;
+    vec3 lc = uSpHd[i] * uLI;
     float peak = max(lc.r, max(lc.g, lc.b));
     float cap = uLv >= 90 ? min(7.0 / peak, 1.0) : 1.0;
     float w = mix(uGrey, cap, shade) * fall;
@@ -240,6 +246,7 @@ void main() {
     vec3 mc = texture(uMatcapTex, vn.xy * 0.5 + 0.5).rgb;
     vec3 albedo = uLv >= 61 ? tex * mix(vec3(1.0), mc, uMcap) : tex;
     if (uShow == 3) { gl_FragColor = vec4(toSRGB(mix(vec3(1.0), mc, uMcap)), 1.0); return; }
+    if (uShow == 7) { gl_FragColor = vec4(vec3(collarOut(vW)), 1.0); return; }
     if (spots) {
       if (uLv >= 81) albedo *= uPower;
       col = toonSpots(N, P, V, albedo);
@@ -349,6 +356,8 @@ export class Viewer {
       uS2AP0: { value: m3(S.mS2AP0) }, uAP0AP1: { value: m3(S.mAP0AP1) }, uAP1S: { value: m3(S.mAP1S) },
       uFlat: { value: new THREE.Vector3().setScalar(AMBIENT_CHAR) }, uFlatFloor: { value: new THREE.Vector3().setScalar(AMBIENT_BG) },
       uOutW: { value: KNOBS.outline.def }, uMask: { value: null },
+      uColP: { value: v3(S.collar.pos) }, uColS: { value: v3(S.collar.scale) }, uColE: { value: S.collar.edge },
+      uLI: { value: S.lightIntensity }, uSS: { value: S.selfShadow },
     };
     for (let i = 0; i < 2; i++) {
       const rt = this.depthTarget(SM);
@@ -619,7 +628,18 @@ export class Viewer {
     const notes: string[] = [];
     if (lv >= 112) notes.push('Not in this viewer: depth of field. Use Compare to see it.');
     if (lv >= 120) notes.push('Not in this viewer: ambient occlusion tint.');
-    if (lv >= 123) notes.push('ACES here is a close fit, not the exact OCIO transform.');
+    if (lv >= 123 && lv < 140) notes.push('ACES here is a close fit, not the exact OCIO transform.');
+    // step 14: the day look swaps the lamp colours and three dials
+    const day = lv >= 140, D = S.day;
+    this.U.uLI.value = day ? D.lightIntensity : S.lightIntensity;
+    this.U.uSS.value = day ? D.selfShadow : S.selfShadow;
+    (this.U.uSpHd.value as THREE.Vector3[]).forEach((v, i) => v.fromArray(day ? D.hd[i] : S.spots[i].hd));
+    this.U.uFloorGrey.value = day ? D.floorGrey : S.floorGrey;
+    (this.U.uFloorEmit.value as THREE.Vector3).fromArray(day ? D.floorEmit : S.floorEmit);
+    for (const o of this.casters) {
+      const u = ((o as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
+      if (!u.uIsSweater.value) u.uSat.value = day ? D.satSkin : S.sat.Skin;
+    }
     this.ui.note.textContent = notes.join(' ');
     show('note', notes.length > 0 && !p.compare);
 
