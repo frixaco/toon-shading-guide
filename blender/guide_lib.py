@@ -268,12 +268,10 @@ class Kit:
         if name in self.t.nodes:
             self.t.nodes.remove(self.t.nodes[name])
 
-    def node(self, typ, name, loc=None, label=None, **props):
+    def node(self, typ, name, loc=None, **props):
         self.rm(name)
         nd = self.t.nodes.new(typ)
         nd.name = name
-        if label:
-            nd.label = label
         nd.location = loc if loc is not None else LAYOUT.get(name, (0, 0))
         for k, v in props.items():
             setattr(nd, k, v)
@@ -402,7 +400,7 @@ def s3_dot(k, tex):
 
 
 def s3_remap(k, tex):
-    m = k.node("ShaderNodeMath", "Remap", (-800, 0), label="x 0.5 + 0.5", operation="MULTIPLY_ADD")
+    m = k.node("ShaderNodeMath", "Remap", (-800, 0), operation="MULTIPLY_ADD")
     m.inputs[1].default_value = 0.5
     m.inputs[2].default_value = 0.5
     k.link(k.get("Dot Product").outputs["Value"], m.inputs[0])
@@ -436,22 +434,21 @@ def s3_accumulate(k, tex):
 def s4_edge(k, tex):
     k.rm("Color Ramp")
     k.place()
-    k.get("Mix").label = "x light colour"
-    ce = k.node("ShaderNodeMapRange", "Cel Edge", label="soft edge (smoothstep)", interpolation_type="SMOOTHSTEP", clamp=True)
+    ce = k.node("ShaderNodeMapRange", "Cel Edge", interpolation_type="SMOOTHSTEP", clamp=True)
     ce.inputs["From Min"].default_value = CEL_LO
     ce.inputs["From Max"].default_value = CEL_HI
     k.link(k.get("Remap").outputs["Value"], ce.inputs["Value"])
 
 
 def s4_strength(k, tex):
-    ss = k.node("ShaderNodeMath", "Shadow Strength", label="x 0.942 + 0.058", operation="MULTIPLY_ADD")
+    ss = k.node("ShaderNodeMath", "Shadow Strength", operation="MULTIPLY_ADD")
     ss.inputs[1].default_value = SELF_SHADOW
     ss.inputs[2].default_value = 1.0 - SELF_SHADOW
     k.link(k.get("Cel Edge").outputs["Result"], ss.inputs[0])
 
 
 def s4_tone(k, tex):
-    st = mix(k, "Shadow Tone", "MIX", data="FLOAT", label="shadow tone → lit")
+    st = mix(k, "Shadow Tone", "MIX", data="FLOAT")
     st.inputs[FA].default_value = SHADOW_GREY
     st.inputs[FB].default_value = 1.0
     k.link(k.get("Shadow Strength").outputs["Value"], st.inputs[0])
@@ -462,12 +459,12 @@ def s4_tone(k, tex):
 def s5_raycast(k, tex):
     sr = k.node("ShaderNodeShadowRaycast", "Shadow Raycast")
     sr.inputs["Softness"].default_value = 0.0
-    so = k.node("ShaderNodeMapRange", "Shadow Soften", label="smoothstep(0, 1, shadow)", interpolation_type="SMOOTHSTEP", clamp=True)
+    so = k.node("ShaderNodeMapRange", "Shadow Soften", interpolation_type="SMOOTHSTEP", clamp=True)
     k.link(sr.outputs["Color"], so.inputs["Value"])
 
 
 def s5_combine(k, tex):
-    fs = k.node("ShaderNodeMath", "Facing x Seeing", label="facing x seeing", operation="MULTIPLY")
+    fs = k.node("ShaderNodeMath", "Facing x Seeing", operation="MULTIPLY")
     k.link(k.get("Cel Edge").outputs["Result"], fs.inputs[0])
     k.link(k.get("Shadow Soften").outputs["Result"], fs.inputs[1])
     k.link(fs.outputs["Value"], k.get("Shadow Strength").inputs[0])
@@ -475,10 +472,10 @@ def s5_combine(k, tex):
 
 # ================================================================== step 6: matcap
 def s6_uv(k, tex):
-    vt = k.node("ShaderNodeVectorTransform", "Matcap Normal", label="normal: world → camera",
+    vt = k.node("ShaderNodeVectorTransform", "Matcap Normal",
                 vector_type="VECTOR", convert_from="WORLD", convert_to="CAMERA")
     k.link(normal_socket(k), vt.inputs["Vector"])
-    uv = k.node("ShaderNodeVectorMath", "Matcap UV", label="xy x 0.5 + 0.5", operation="MULTIPLY_ADD")
+    uv = k.node("ShaderNodeVectorMath", "Matcap UV", operation="MULTIPLY_ADD")
     uv.inputs[1].default_value = (0.5, 0.5, 0.0)
     uv.inputs[2].default_value = (0.5, 0.5, 0.0)
     k.link(vt.outputs["Vector"], uv.inputs[0])
@@ -487,13 +484,13 @@ def s6_uv(k, tex):
 def s6_lookup(k, tex):
     mc = k.node("ShaderNodeTexImage", "Matcap", image=image("spheremapSkin.psd"))
     k.link(k.get("Matcap UV").outputs["Vector"], mc.inputs["Vector"])
-    ms = mix(k, "Matcap Strength", "MIX", fac=MATCAP_INT, label="white → matcap, 0.598")
+    ms = mix(k, "Matcap Strength", "MIX", fac=MATCAP_INT)
     ms.inputs[A].default_value = (1, 1, 1, 1)
     k.link(mc.outputs["Color"], ms.inputs[B])
 
 
 def s6_albedo(k, tex):
-    al = mix(k, "Albedo", "MULTIPLY", label="albedo = texture x matcap")
+    al = mix(k, "Albedo", "MULTIPLY")
     k.link(k.get("Image Texture").outputs["Color"], al.inputs[A])
     k.link(k.get("Matcap Strength").outputs["Result"], al.inputs[B])
     k.link(al.outputs["Result"], k.get("Light Accumulation").inputs["Diffuse Color"])
@@ -512,15 +509,64 @@ def outline_material():
     return m
 
 
-def outline_group():
-    """The shared inverted-hull group, the same as build_scene.py's SR_Outline. Works on any mesh:
-    uN / uUV when the mesh has them (Unity export), else Blender's normal and UVMap; uniform width
-    without a Width Map; a boolean face attribute toon_outline, if present, limits which faces get a line."""
-    g = bpy.data.node_groups.get("SR_Outline")
-    if g:
-        return g
+# SR_Outline node positions. Each stage of step 7 adds a few nodes; shots.py frames only those.
+OL = {
+    "Group Input": (-1400, 0), "Object Info": (-1190, 450), "Delete Geometry": (-560, 450),
+    "Set Position": (100, 450), "Flip Faces": (310, 450), "Set Material": (520, 450), "Group Output": (730, 450),
+    "Face Mask": (-1190, 800), "Not": (-980, 760), "And": (-770, 800),
+    "Unity Normal": (-1190, 140), "Normal": (-1190, -40), "Normal Switch": (-980, 140), "Normalize": (-770, 140),
+    "Offset": (-90, 140), "x Scale": (-1190, -220), "cm": (-980, -220), "x Mask": (-300, -220),
+    "Unity UV": (-1190, -460), "UVMap": (-1190, -620), "UV Switch": (-980, -470), "Width Mask": (-770, -460),
+    "Mask Red": (-500, -460), "Image Info": (-770, -720), "Has Map": (-500, -720), "Map Switch": (-300, -470),
+}
+
+
+def _ol():
+    return Kit(bpy.data.node_groups["SR_Outline"], "SR_Outline")
+
+
+def _put(k, typ, name, **props):
+    return k.node(typ, name, OL[name], **props)
+
+
+def _named(k, nm, attr, dtype="FLOAT_VECTOR"):
+    a = _put(k, "GeometryNodeInputNamedAttribute", nm, data_type=dtype)
+    a.inputs["Name"].default_value = attr
+    return a
+
+
+def _switch(k, nm, kind, cond, off, on):
+    w = _put(k, "GeometryNodeSwitch", nm, input_type=kind)
+    k.link(cond, w.inputs["Switch"])
+    for sock, v in (("False", off), ("True", on)):
+        if isinstance(v, bpy.types.NodeSocket):
+            k.link(v, w.inputs[sock])
+        else:
+            w.inputs[sock].default_value = v
+    return w.outputs[0]
+
+
+def _mul(k, nm, a, b):
+    m = _put(k, "ShaderNodeMath", nm, operation="MULTIPLY")
+    for i, v in enumerate((a, b)):
+        if isinstance(v, bpy.types.NodeSocket):
+            k.link(v, m.inputs[i])
+        else:
+            m.inputs[i].default_value = v
+    return m.outputs[0]
+
+
+def ol_copy():
+    """Stage 1: the group's inputs, and a copy of the source object's mesh. The shared inverted-hull
+    group (same result as apply_toonrain.py's SR_Outline) works on any mesh: uN / uUV when the mesh
+    has them (Unity export), else Blender's normal and UVMap; uniform width without a Width Map; a
+    boolean face attribute toon_outline, if present, limits which faces get a line."""
+    old = bpy.data.node_groups.get("SR_Outline")
+    if old:
+        bpy.data.node_groups.remove(old)
     g = bpy.data.node_groups.new("SR_Outline", "GeometryNodeTree")
     it_ = g.interface
+    it_.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     it_.new_socket("Object", in_out="INPUT", socket_type="NodeSocketObject")
     s = it_.new_socket("Width", in_out="INPUT", socket_type="NodeSocketFloat")
     s.default_value, s.min_value = OUTLINE_WIDTH, 0.0
@@ -528,84 +574,97 @@ def outline_group():
     s.default_value = 1.0
     it_.new_socket("Width Map", in_out="INPUT", socket_type="NodeSocketImage")
     it_.new_socket("Material", in_out="INPUT", socket_type="NodeSocketMaterial")
-    it_.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    it_.active_index = 2  # Width: the sidebar then shows its Default and Min
+    g.is_modifier = True  # what Add Modifier → Geometry Nodes → New sets
     k = Kit(g, "SR_Outline")
-    gi = k.node("NodeGroupInput", "Group Input", (-1750, -150))
-
-    def named(nm, attr, loc, dtype="FLOAT_VECTOR"):
-        a = k.node("GeometryNodeInputNamedAttribute", nm, loc, label=f"Named Attribute: {attr}", data_type=dtype)
-        a.inputs["Name"].default_value = attr
-        return a
-
-    def switch(nm, loc, kind, cond, off, on, label):
-        w = k.node("GeometryNodeSwitch", nm, loc, label=label, input_type=kind)
-        k.link(cond, w.inputs["Switch"])
-        for sock, v in (("False", off), ("True", on)):
-            if isinstance(v, bpy.types.NodeSocket):
-                k.link(v, w.inputs[sock])
-            else:
-                w.inputs[sock].default_value = v
-        return w.outputs[0]
-
-    def fm(nm, a, b, loc, label):
-        m = k.node("ShaderNodeMath", nm, loc, label=label, operation="MULTIPLY")
-        for i, v in enumerate((a, b)):
-            if isinstance(v, bpy.types.NodeSocket):
-                k.link(v, m.inputs[i])
-            else:
-                m.inputs[i].default_value = v
-        return m.outputs[0]
-
-    # top row: copy the source mesh, drop masked faces, push, flip, set material
-    oi = k.node("GeometryNodeObjectInfo", "Object Info", (-1450, 350), transform_space="RELATIVE")
+    gi = _put(k, "NodeGroupInput", "Group Input")
+    oi = _put(k, "GeometryNodeObjectInfo", "Object Info", transform_space="RELATIVE")
+    go = k.node("NodeGroupOutput", "Group Output", (-950, 450))
     k.link(gi.outputs["Object"], oi.inputs["Object"])
-    mk = named("Face Mask", "toon_outline", (-1450, 650), "BOOLEAN")
-    nt = k.node("FunctionNodeBooleanMath", "Not", (-1200, 600), label="not marked", operation="NOT")
-    k.link(mk.outputs["Attribute"], nt.inputs[0])
-    an = k.node("FunctionNodeBooleanMath", "And", (-1000, 650), label="exists and not marked", operation="AND")
-    k.link(mk.outputs["Exists"], an.inputs[0])
-    k.link(nt.outputs[0], an.inputs[1])
-    dg = k.node("GeometryNodeDeleteGeometry", "Delete Geometry", (-800, 400), domain="FACE")
-    k.link(oi.outputs["Geometry"], dg.inputs["Geometry"])
-    k.link(an.outputs[0], dg.inputs["Selection"])
-    # push direction: Unity's uN, else Blender's (averaged) vertex normal
-    na = named("Unity Normal", "uN", (-1450, 50))
-    nb = k.node("GeometryNodeInputNormal", "Normal", (-1450, -130))
-    nrm = switch("Normal Switch", (-1200, 50), "VECTOR", na.outputs["Exists"], nb.outputs[0], na.outputs["Attribute"], "uN if it exists, else Normal")
-    nn = k.node("ShaderNodeVectorMath", "Normalize", (-1000, 50), operation="NORMALIZE")
+    k.link(oi.outputs["Geometry"], go.inputs[0])
+    return {"Group Input", "Object Info", "Group Output"}
+
+
+def ol_push():
+    """Stage 2: move every vertex along its normal by Width x Object Scale x 0.01."""
+    k = _ol()
+    gi, go = k.get("Group Input"), k.get("Group Output")
+    nb = _put(k, "GeometryNodeInputNormal", "Normal")
+    w = _mul(k, "x Scale", gi.outputs["Width"], gi.outputs["Object Scale"])
+    w = _mul(k, "cm", w, 0.01)
+    off = _put(k, "ShaderNodeVectorMath", "Offset", operation="SCALE")
+    k.link(nb.outputs["Normal"], off.inputs[0])
+    k.link(w, off.inputs["Scale"])
+    setp = _put(k, "GeometryNodeSetPosition", "Set Position")
+    k.link(k.get("Object Info").outputs["Geometry"], setp.inputs["Geometry"])
+    k.link(off.outputs[0], setp.inputs["Offset"])
+    k.link(setp.outputs[0], go.inputs[0])
+    go.location = (310, 450)
+    return {"Normal", "x Scale", "cm", "Offset", "Set Position", "Group Output"}
+
+
+def ol_flip():
+    """Stage 3: flip the faces (so culling keeps the far side) and give them the Outline material."""
+    k = _ol()
+    go = k.get("Group Output")
+    ff = _put(k, "GeometryNodeFlipFaces", "Flip Faces")
+    k.link(k.get("Set Position").outputs[0], ff.inputs["Mesh"])
+    sm = _put(k, "GeometryNodeSetMaterial", "Set Material")
+    k.link(ff.outputs[0], sm.inputs["Geometry"])
+    k.link(k.get("Group Input").outputs["Material"], sm.inputs["Material"])
+    k.link(sm.outputs[0], go.inputs[0])
+    go.location = OL["Group Output"]
+    return {"Set Position", "Flip Faces", "Set Material", "Group Output"}
+
+
+def ol_normal():
+    """Stage 4: push along Unity's averaged normal uN when the mesh has it, else Blender's normal."""
+    k = _ol()
+    na = _named(k, "Unity Normal", "uN")
+    nrm = _switch(k, "Normal Switch", "VECTOR", na.outputs["Exists"], k.get("Normal").outputs["Normal"], na.outputs["Attribute"])
+    nn = _put(k, "ShaderNodeVectorMath", "Normalize", operation="NORMALIZE")
     k.link(nrm, nn.inputs[0])
-    # width: Width x Object Scale x 0.01 x (mask red, or 1 without a Width Map)
-    ua = named("Unity UV", "uUV", (-1450, -300))
-    ub = named("UVMap", "UVMap", (-1450, -480))
-    uv = switch("UV Switch", (-1200, -300), "VECTOR", ua.outputs["Exists"], ub.outputs["Attribute"], ua.outputs["Attribute"], "uUV if it exists, else UVMap")
-    it = k.node("GeometryNodeImageTexture", "Width Mask", (-1000, -300), label="Image Texture: Width Map")
+    k.link(nn.outputs[0], k.get("Offset").inputs[0])
+    return {"Unity Normal", "Normal", "Normal Switch", "Normalize", "Offset"}
+
+
+def ol_mask():
+    """Stage 5: scale the width by the Width Map's red channel (x 1 when no map is set)."""
+    k = _ol()
+    gi = k.get("Group Input")
+    ua = _named(k, "Unity UV", "uUV")
+    ub = _named(k, "UVMap", "UVMap")
+    uv = _switch(k, "UV Switch", "VECTOR", ua.outputs["Exists"], ub.outputs["Attribute"], ua.outputs["Attribute"])
+    it = _put(k, "GeometryNodeImageTexture", "Width Mask")
     k.link(gi.outputs["Width Map"], it.inputs["Image"])
     k.link(uv, it.inputs["Vector"])
-    sp = k.node("FunctionNodeSeparateColor", "Mask Red", (-720, -300))
+    sp = _put(k, "FunctionNodeSeparateColor", "Mask Red")
     k.link(it.outputs["Color"], sp.inputs[0])
-    ii = k.node("GeometryNodeImageInfo", "Image Info", (-1000, -620))
+    ii = _put(k, "GeometryNodeImageInfo", "Image Info")
     k.link(gi.outputs["Width Map"], ii.inputs["Image"])
-    hm = k.node("FunctionNodeCompare", "Has Map", (-700, -620), label="width > 0 = a map is set", data_type="INT", operation="GREATER_THAN")
+    hm = _put(k, "FunctionNodeCompare", "Has Map", data_type="INT", operation="GREATER_THAN")
     k.link(ii.outputs["Width"], hm.inputs["A"])
     hm.inputs["B"].default_value = 0
-    wm = switch("Map Switch", (-520, -400), "FLOAT", hm.outputs["Result"], 1.0, sp.outputs[0], "mask red, or 1 without a map")
-    w = fm("x Scale", gi.outputs["Width"], gi.outputs["Object Scale"], (-1000, -130), "Width x Object Scale")
-    w = fm("cm", w, 0.01, (-780, -130), "x 0.01")
-    w = fm("x Mask", w, wm, (-520, -130), "x mask")
-    off = k.node("ShaderNodeVectorMath", "Offset", (-350, 0), label="normal x width", operation="SCALE")
-    k.link(nn.outputs[0], off.inputs[0])
-    k.link(w, off.inputs["Scale"])
-    setp = k.node("GeometryNodeSetPosition", "Set Position", (-150, 350))
-    k.link(dg.outputs[0], setp.inputs["Geometry"])
-    k.link(off.outputs[0], setp.inputs["Offset"])
-    ff = k.node("GeometryNodeFlipFaces", "Flip Faces", (50, 350))
-    k.link(setp.outputs[0], ff.inputs[0])
-    sm = k.node("GeometryNodeSetMaterial", "Set Material", (250, 350))
-    k.link(ff.outputs[0], sm.inputs["Geometry"])
-    k.link(gi.outputs["Material"], sm.inputs["Material"])
-    go = k.node("NodeGroupOutput", "Group Output", (450, 350))
-    k.link(sm.outputs[0], go.inputs[0])
-    return g
+    wm = _switch(k, "Map Switch", "FLOAT", hm.outputs["Result"], 1.0, sp.outputs[0])
+    w = _mul(k, "x Mask", k.get("cm").outputs[0], wm)
+    k.link(w, k.get("Offset").inputs["Scale"])
+    return {"Unity UV", "UVMap", "UV Switch", "Width Mask", "Mask Red", "Image Info", "Has Map", "Map Switch", "x Mask"}
+
+
+def ol_faces():
+    """Stage 6: when the mesh has a boolean face attribute toon_outline, drop the faces where it is off."""
+    k = _ol()
+    mk = _named(k, "Face Mask", "toon_outline", "BOOLEAN")
+    nt = _put(k, "FunctionNodeBooleanMath", "Not", operation="NOT")
+    k.link(mk.outputs["Attribute"], nt.inputs[0])
+    an = _put(k, "FunctionNodeBooleanMath", "And", operation="AND")
+    k.link(mk.outputs["Exists"], an.inputs[0])
+    k.link(nt.outputs[0], an.inputs[1])
+    dg = _put(k, "GeometryNodeDeleteGeometry", "Delete Geometry", domain="FACE")
+    k.link(k.get("Object Info").outputs["Geometry"], dg.inputs["Geometry"])
+    k.link(an.outputs[0], dg.inputs["Selection"])
+    k.link(dg.outputs[0], k.get("Set Position").inputs["Geometry"])
+    return {"Face Mask", "Not", "And", "Delete Geometry"}
 
 
 def add_outline(src_name):
@@ -616,7 +675,7 @@ def add_outline(src_name):
     bpy.context.scene.collection.objects.link(ob)
     ob.visible_shadow = False  # the hull sits just outside the skin and would shadow it
     mod = ob.modifiers.new("Outline", "NODES")
-    mod.node_group = outline_group()
+    mod.node_group = bpy.data.node_groups["SR_Outline"]
     ids = {s.name: s.identifier for s in mod.node_group.interface.items_tree if getattr(s, "in_out", None) == "INPUT"}
     for key, v in (("Object", bpy.data.objects[src_name]), ("Width", OUTLINE_WIDTH), ("Object Scale", 1.0),
                    ("Width Map", image("out_line_mask.png")), ("Material", outline_material())):
@@ -634,8 +693,11 @@ def s7_cull():
     bpy.context.view_layer.objects.active = bpy.data.objects["Body"]
 
 
-def s7_hull():
+def s7_copy():
+    t = ol_copy()
     add_outline("Body")
+    bpy.context.view_layer.objects.active = bpy.data.objects["Body_Outline"]
+    return t
 
 
 def s7_sweater():
@@ -702,11 +764,11 @@ def falloff_group():
     le = k.node("ShaderNodeLightEvaluation", "Light Evaluation", (-1100, 0))
 
     def attr(name, nm, loc):
-        a = k.node("ShaderNodeAttribute", nm, loc, label=f"Light attribute: {name}", attribute_type="LIGHT", attribute_name=name)
+        a = k.node("ShaderNodeAttribute", nm, loc, attribute_type="LIGHT", attribute_name=name)
         return a
 
-    def m(name, op, loc, a=None, b=None, label=None, clamp=False):
-        nd = k.node("ShaderNodeMath", name, loc, label=label, operation=op, use_clamp=clamp)
+    def m(name, op, loc, a=None, b=None, clamp=False):
+        nd = k.node("ShaderNodeMath", name, loc, operation=op, use_clamp=clamp)
         for i, v in enumerate((a, b)):
             if v is None:
                 continue
@@ -718,30 +780,30 @@ def falloff_group():
 
     dist = le.outputs["Distance"]
     # distance: 1/d (capped at 100), and HDRP's range window (1 - (d^2 * rangeScale)^2), clamped to 0..1
-    inv = m("1/d", "DIVIDE", (-850, 250), 1.0, dist, label="1 / d")
-    inv = m("cap 100", "MINIMUM", (-650, 250), inv, 100.0, label="min(·, 100)")
+    inv = m("1/d", "DIVIDE", (-850, 250), 1.0, dist)
+    inv = m("cap 100", "MINIMUM", (-650, 250), inv, 100.0)
     rs = attr("range_scale", "range_scale", (-1100, -250))
-    d2 = m("d^2", "MULTIPLY", (-850, 50), dist, dist, label="d²")
-    d2s = m("d^2 x rs", "MULTIPLY", (-650, 50), d2, rs.outputs["Factor"], label="d² x range_scale")
-    win = m("win sq", "POWER", (-450, 50), d2s, 2.0, label="(·)²")
-    win = m("window", "SUBTRACT", (-250, 50), 1.0, win, label="1 − (·) (clamp)", clamp=True)
+    d2 = m("d^2", "MULTIPLY", (-850, 50), dist, dist)
+    d2s = m("d^2 x rs", "MULTIPLY", (-650, 50), d2, rs.outputs["Factor"])
+    win = m("win sq", "POWER", (-450, 50), d2s, 2.0)
+    win = m("window", "SUBTRACT", (-250, 50), 1.0, win, clamp=True)
     # angle: cos between the light's forward axis and the ray light → point, mapped by angleScale/Offset
     fw = attr("fwd", "fwd", (-1100, -450))
-    cosv = k.node("ShaderNodeVectorMath", "cos", (-850, -350), label="L · fwd", operation="DOT_PRODUCT")
+    cosv = k.node("ShaderNodeVectorMath", "cos", (-850, -350), operation="DOT_PRODUCT")
     k.link(le.outputs["Direction"], cosv.inputs[0])
     k.link(fw.outputs["Vector"], cosv.inputs[1])
     asc = attr("angle_scale", "angle_scale", (-1100, -650))
     aof = attr("angle_offset", "angle_offset", (-1100, -850))
-    neg = m("-cos", "MULTIPLY", (-650, -350), cosv.outputs["Value"], -1.0, label="x −1")
-    ang = k.node("ShaderNodeMath", "angle", (-450, -350), label="x scale + offset (clamp)", operation="MULTIPLY_ADD", use_clamp=True)
+    neg = m("-cos", "MULTIPLY", (-650, -350), cosv.outputs["Value"], -1.0)
+    ang = k.node("ShaderNodeMath", "angle", (-450, -350), operation="MULTIPLY_ADD", use_clamp=True)
     k.link(neg, ang.inputs[0])
     k.link(asc.outputs["Factor"], ang.inputs[1])
     k.link(aof.outputs["Factor"], ang.inputs[2])
-    a1 = m("inv x win", "MULTIPLY", (-50, 150), inv, win, label="x")
-    a2 = m("x angle", "MULTIPLY", (130, 0), a1, ang.outputs[0], label="x")
-    att = m("squared", "POWER", (310, 0), a2, 2.0, label="(·)² = attenuation")
-    sat_ = m("clamp", "MINIMUM", (490, -150), att, 1.0, label="min(·, 1)")
-    tf = k.node("ShaderNodeMapRange", "toon", (670, -150), label="smoothstep(0, 1, ·)", interpolation_type="SMOOTHSTEP", clamp=True)
+    a1 = m("inv x win", "MULTIPLY", (-50, 150), inv, win)
+    a2 = m("x angle", "MULTIPLY", (130, 0), a1, ang.outputs[0])
+    att = m("squared", "POWER", (310, 0), a2, 2.0)
+    sat_ = m("clamp", "MINIMUM", (490, -150), att, 1.0)
+    tf = k.node("ShaderNodeMapRange", "toon", (670, -150), interpolation_type="SMOOTHSTEP", clamp=True)
     k.link(sat_, tf.inputs["Value"])
     go = k.node("NodeGroupOutput", "Group Output", (900, 0))
     k.link(att, go.inputs["Attenuation"])
@@ -755,24 +817,24 @@ def s8_group():
 
 def s8_lightcolor(k, tex):
     k.rm("Light Info")
-    la = k.node("ShaderNodeAttribute", "Light Color", label="Light attribute: hd_color", attribute_type="LIGHT", attribute_name="hd_color")
-    lc = k.node("ShaderNodeVectorMath", "lc", label="x Light Intensity 0.67", operation="SCALE")
+    la = k.node("ShaderNodeAttribute", "Light Color", attribute_type="LIGHT", attribute_name="hd_color")
+    lc = k.node("ShaderNodeVectorMath", "lc", operation="SCALE")
     lc.inputs["Scale"].default_value = LIGHT_INTENSITY
     k.link(la.outputs["Vector"], lc.inputs[0])
     k.link(lc.outputs["Vector"], k.get("Mix").inputs[B])
 
 
 def s8_falloff(k, tex):
-    gn = k.node("ShaderNodeGroup", "Spot Falloff", label="HDRP Spot Falloff")
+    gn = k.node("ShaderNodeGroup", "Spot Falloff")
     gn.node_tree = falloff_group()
-    xf = k.node("ShaderNodeVectorMath", "x Falloff", label="x falloff", operation="SCALE")
+    xf = k.node("ShaderNodeVectorMath", "x Falloff", operation="SCALE")
     k.link(k.get("Mix").outputs["Result"], xf.inputs[0])
     k.link(gn.outputs["Toon Falloff"], xf.inputs["Scale"])
     k.link(xf.outputs["Vector"], k.get("Light Accumulation").inputs["Diffuse Light"])
 
 
 def s8_colorpower(k, tex):
-    cp = k.node("ShaderNodeVectorMath", "Color Power", label="x Color Power 0.15", operation="SCALE")
+    cp = k.node("ShaderNodeVectorMath", "Color Power", operation="SCALE")
     cp.inputs["Scale"].default_value = COLOR_POWER
     k.link(k.get("Albedo").outputs["Result"], cp.inputs[0])
     k.link(cp.outputs["Vector"], k.get("Light Accumulation").inputs["Diffuse Color"])
@@ -785,8 +847,8 @@ def s8_floor(k):
     geo = k.node("ShaderNodeNewGeometry", "Geometry", (-1500, 200))
     le = k.node("ShaderNodeLightEvaluation", "Light Evaluation", (-1500, -150))
 
-    def m(name, op, loc, a=None, b=None, c=None, label=None, clamp=False):
-        nd = k.node("ShaderNodeMath", name, loc, label=label, operation=op, use_clamp=clamp)
+    def m(name, op, loc, a=None, b=None, c=None, clamp=False):
+        nd = k.node("ShaderNodeMath", name, loc, operation=op, use_clamp=clamp)
         for i, v in enumerate((a, b, c)):
             if v is None:
                 continue
@@ -796,36 +858,36 @@ def s8_floor(k):
                 nd.inputs[i].default_value = v
         return nd.outputs[0]
 
-    def dot(name, a, b, loc, label):
-        nd = k.node("ShaderNodeVectorMath", name, loc, label=label, operation="DOT_PRODUCT")
+    def dot(name, a, b, loc):
+        nd = k.node("ShaderNodeVectorMath", name, loc, operation="DOT_PRODUCT")
         k.link(a, nd.inputs[0])
         k.link(b, nd.inputs[1])
         return nd.outputs["Value"]
 
     N, V, L = geo.outputs["Normal"], geo.outputs["Incoming"], le.outputs["Direction"]
-    ndl = m("N.L", "MAXIMUM", (-1050, 300), dot("dNL", N, L, (-1250, 300), "N · L"), 0.0, label="max(·, 0)")
-    ndv = m("N.V", "MAXIMUM", (-1050, 100), dot("dNV", N, V, (-1250, 100), "N · V"), 0.0, label="max(·, 0)")
-    fd90 = m("fd90", "ADD", (-1050, -100), dot("dLV", L, V, (-1250, -100), "L · V"), 1.5, label="fd90 = L·V + 1.5")
+    ndl = m("N.L", "MAXIMUM", (-1050, 300), dot("dNL", N, L, (-1250, 300)), 0.0)
+    ndv = m("N.V", "MAXIMUM", (-1050, 100), dot("dNV", N, V, (-1250, 100)), 0.0)
+    fd90 = m("fd90", "ADD", (-1050, -100), dot("dLV", L, V, (-1250, -100)), 1.5)
 
     def schlick(u, name, y):
-        p = m(name + " 1-u", "SUBTRACT", (-850, y), 1.0, u, label="1 − u")
-        p = m(name + " ^5", "POWER", (-670, y), p, 5.0, label="(·)⁵")
-        f = m(name + " f-1", "SUBTRACT", (-850, y - 120), fd90, 1.0, label="fd90 − 1")
-        return m(name, "MULTIPLY_ADD", (-490, y), p, f, 1.0, label="1 + (fd90−1)(1−u)⁵")
+        p = m(name + " 1-u", "SUBTRACT", (-850, y), 1.0, u)
+        p = m(name + " ^5", "POWER", (-670, y), p, 5.0)
+        f = m(name + " f-1", "SUBTRACT", (-850, y - 120), fd90, 1.0)
+        return m(name, "MULTIPLY_ADD", (-490, y), p, f, 1.0)
 
     s1 = schlick(ndl, "F(N·L)", 400)
     s2 = schlick(ndv, "F(N·V)", 120)
-    dis = m("disney", "MULTIPLY", (-300, 300), s1, s2, label="x")
-    dis = m("disney/pi", "DIVIDE", (-120, 300), dis, 1.03571 * math.pi, label="/ (1.03571 π)")
-    dl = m("x N.L", "MULTIPLY", (60, 300), dis, ndl, label="x N·L")
-    gn = k.node("ShaderNodeGroup", "Spot Falloff", (-300, -250), label="HDRP Spot Falloff")
+    dis = m("disney", "MULTIPLY", (-300, 300), s1, s2)
+    dis = m("disney/pi", "DIVIDE", (-120, 300), dis, 1.03571 * math.pi)
+    dl = m("x N.L", "MULTIPLY", (60, 300), dis, ndl)
+    gn = k.node("ShaderNodeGroup", "Spot Falloff", (-300, -250))
     gn.node_tree = falloff_group()
     sr = k.node("ShaderNodeShadowRaycast", "Shadow Raycast", (-300, -480))
     sr.inputs["Softness"].default_value = 0.0
-    a1 = m("x att", "MULTIPLY", (240, 200), dl, gn.outputs["Attenuation"], label="x attenuation")
-    a2 = m("x shadow", "MULTIPLY", (420, 100), a1, sr.outputs["Color"], label="x shadow")
-    la = k.node("ShaderNodeAttribute", "Light Color", (240, -150), label="Light attribute: hd_color", attribute_type="LIGHT", attribute_name="hd_color")
-    hl = k.node("ShaderNodeVectorMath", "light", (600, 50), label="hd_color x ·", operation="SCALE")
+    a1 = m("x att", "MULTIPLY", (240, 200), dl, gn.outputs["Attenuation"])
+    a2 = m("x shadow", "MULTIPLY", (420, 100), a1, sr.outputs["Color"])
+    la = k.node("ShaderNodeAttribute", "Light Color", (240, -150), attribute_type="LIGHT", attribute_name="hd_color")
+    hl = k.node("ShaderNodeVectorMath", "light", (600, 50), operation="SCALE")
     k.link(la.outputs["Vector"], hl.inputs[0])
     k.link(a2, hl.inputs["Scale"])
     acc = k.node("ShaderNodeLightAccumulation", "Light Accumulation", (780, 50))
@@ -844,18 +906,18 @@ def s8_floor(k):
 
 # ================================================================== step 9: cap, brightest wins, saturation
 def s9_cap(k, tex):
-    sp = k.node("ShaderNodeSeparateColor", "lc RGB", label="Separate Color")
+    sp = k.node("ShaderNodeSeparateColor", "lc RGB")
     k.link(k.get("lc").outputs["Vector"], sp.inputs[0])
-    p1 = k.node("ShaderNodeMath", "Peak", label="max(R, G)", operation="MAXIMUM")
+    p1 = k.node("ShaderNodeMath", "Peak", operation="MAXIMUM")
     k.link(sp.outputs[0], p1.inputs[0])
     k.link(sp.outputs[1], p1.inputs[1])
-    p2 = k.node("ShaderNodeMath", "Peak 2", label="max(·, B) = peak", operation="MAXIMUM")
+    p2 = k.node("ShaderNodeMath", "Peak 2", operation="MAXIMUM")
     k.link(p1.outputs[0], p2.inputs[0])
     k.link(sp.outputs[2], p2.inputs[1])
-    dv = k.node("ShaderNodeMath", "7 / Peak", label="7 / peak", operation="DIVIDE")
+    dv = k.node("ShaderNodeMath", "7 / Peak", operation="DIVIDE")
     dv.inputs[0].default_value = LIT_CAP
     k.link(p2.outputs[0], dv.inputs[1])
-    cp = k.node("ShaderNodeMath", "Cap", label="min(·, 1) = cap", operation="MINIMUM")
+    cp = k.node("ShaderNodeMath", "Cap", operation="MINIMUM")
     cp.inputs[1].default_value = 1.0
     k.link(dv.outputs[0], cp.inputs[0])
     k.link(cp.outputs[0], k.get("Shadow Tone").inputs[FB])
@@ -864,25 +926,25 @@ def s9_cap(k, tex):
 def s9_pack(k, tex):
     k.rm("Mix")
     k.rm("x Falloff")
-    lw = k.node("ShaderNodeMath", "Light Weight", label="x Light Intensity 0.67", operation="MULTIPLY")
+    lw = k.node("ShaderNodeMath", "Light Weight", operation="MULTIPLY")
     lw.inputs[1].default_value = LIGHT_INTENSITY
     k.link(k.get("Shadow Tone").outputs["Result"], lw.inputs[0])
-    xf = k.node("ShaderNodeMath", "x Falloff", label="x falloff", operation="MULTIPLY")
+    xf = k.node("ShaderNodeMath", "x Falloff", operation="MULTIPLY")
     k.link(lw.outputs[0], xf.inputs[0])
     k.link(k.get("Spot Falloff").outputs["Toon Falloff"], xf.inputs[1])
-    ch = k.node("ShaderNodeAttribute", "Channel", label="Light attribute: channel", attribute_type="LIGHT", attribute_name="channel")
-    xc = k.node("ShaderNodeVectorMath", "x Channel", label="channel x ·", operation="SCALE")
+    ch = k.node("ShaderNodeAttribute", "Channel", attribute_type="LIGHT", attribute_name="channel")
+    xc = k.node("ShaderNodeVectorMath", "x Channel", operation="SCALE")
     k.link(ch.outputs["Vector"], xc.inputs[0])
     k.link(xf.outputs[0], xc.inputs["Scale"])
     k.link(xc.outputs["Vector"], k.get("Light Accumulation").inputs["Diffuse Light"])
 
 
 def s9_aov(k, tex):
-    a = k.node("ShaderNodeOutputAOV", "AOV albedo", label="AOV: toon_albedo", aov_name="toon_albedo")
+    a = k.node("ShaderNodeOutputAOV", "AOV albedo", aov_name="toon_albedo")
     k.link(k.get("Color Power").outputs["Vector"], a.inputs["Color"])
-    a = k.node("ShaderNodeOutputAOV", "AOV mask", label="AOV: toon_mask", aov_name="toon_mask")
+    a = k.node("ShaderNodeOutputAOV", "AOV mask", aov_name="toon_mask")
     a.inputs["Value"].default_value = 1.0
-    a = k.node("ShaderNodeOutputAOV", "AOV sat", label="AOV: toon_sat", aov_name="toon_sat")
+    a = k.node("ShaderNodeOutputAOV", "AOV sat", aov_name="toon_sat")
     a.inputs["Value"].default_value = SAT[k.name]
     # The compositor now paints the character (9.5). A near-black Diffuse Color keeps the Diffuse
     # Direct pass, but the character adds ~nothing to Image. 0 would make EEVEE skip the lobe.
@@ -967,17 +1029,17 @@ def s9_rebuild():
     k = Kit(ct, "comp")
     rl = k.node("CompositorNodeRLayers", "Render Layers", (-1500, 0))
     rl.scene = bpy.context.scene
-    w = k.node("CompositorNodeSeparateColor", "W", (-1200, 250), label="per-light weights W")
+    w = k.node("CompositorNodeSeparateColor", "W", (-1200, 250))
     k.link(rl.outputs["Diffuse Direct"], w.inputs[0])
     for i, s in enumerate(SPOTS):
         y = 350 - i * 300
-        hd = k.node("CompositorNodeRGB", f"hd {i + 1}", (-1000, y - 120), label=f"{s['name']}: hd_color")
+        hd = k.node("CompositorNodeRGB", f"hd {i + 1}", (-1000, y - 120))
         hd.outputs[0].default_value = tuple(s["hd"]) + (1,)
         light_hd_driver(hd, bpy.data.objects[s["name"]])
-        ah = k.node("ShaderNodeVectorMath", f"albedo x hd {i + 1}", (-750, y), label="albedo x hd_color", operation="MULTIPLY")
+        ah = k.node("ShaderNodeVectorMath", f"albedo x hd {i + 1}", (-750, y), operation="MULTIPLY")
         k.link(rl.outputs["toon_albedo"], ah.inputs[0])
         k.link(hd.outputs[0], ah.inputs[1])
-        li = k.node("ShaderNodeVectorMath", f"Light {i + 1}", (-550, y), label=f"x W.{'RGB'[i]} = light {i + 1}", operation="SCALE")
+        li = k.node("ShaderNodeVectorMath", f"Light {i + 1}", (-550, y), operation="SCALE")
         k.link(ah.outputs[0], li.inputs[0])
         k.link(w.outputs[i], li.inputs["Scale"])
     return k.take()
@@ -985,10 +1047,10 @@ def s9_rebuild():
 
 def s9_max():
     k = Kit(comp_tree(), "comp")
-    m1 = k.node("ShaderNodeVectorMath", "Max 12", (-300, 200), label="max(light 1, light 2)", operation="MAXIMUM")
+    m1 = k.node("ShaderNodeVectorMath", "Max 12", (-300, 200), operation="MAXIMUM")
     k.link(k.get("Light 1").outputs[0], m1.inputs[0])
     k.link(k.get("Light 2").outputs[0], m1.inputs[1])
-    m2 = k.node("ShaderNodeVectorMath", "Max 123", (-100, 100), label="max(·, light 3)", operation="MAXIMUM")
+    m2 = k.node("ShaderNodeVectorMath", "Max 123", (-100, 100), operation="MAXIMUM")
     k.link(m1.outputs[0], m2.inputs[0])
     k.link(k.get("Light 3").outputs[0], m2.inputs[1])
     k.link(m2.outputs[0], comp_output(k))
@@ -1000,18 +1062,18 @@ def s9_mask():
     rl = k.get("Render Layers")
     # Anti-aliasing averages each AOV over the pixel, so on an edge pixel toon_albedo is scaled by
     # the coverage (toon_mask). Divide it back out, then add coverage x toon over Image.
-    cv_ = k.node("ShaderNodeMath", "Coverage", (-1300, -520), label="max(toon_mask, 0.001)", operation="MAXIMUM")
+    cv_ = k.node("ShaderNodeMath", "Coverage", (-1300, -520), operation="MAXIMUM")
     k.link(rl.outputs["toon_mask"], cv_.inputs[0])
     cv_.inputs[1].default_value = 1e-3
-    inv = k.node("ShaderNodeMath", "1 / Coverage", (-1130, -520), label="1 / coverage", operation="DIVIDE")
+    inv = k.node("ShaderNodeMath", "1 / Coverage", (-1130, -520), operation="DIVIDE")
     inv.inputs[0].default_value = 1.0
     k.link(cv_.outputs[0], inv.inputs[1])
-    ua = k.node("ShaderNodeVectorMath", "Albedo / Coverage", (-960, -520), label="toon_albedo / coverage", operation="SCALE")
+    ua = k.node("ShaderNodeVectorMath", "Albedo / Coverage", (-960, -520), operation="SCALE")
     k.link(rl.outputs["toon_albedo"], ua.inputs[0])
     k.link(inv.outputs[0], ua.inputs["Scale"])
     for i in range(3):
         k.link(ua.outputs[0], k.get(f"albedo x hd {i + 1}").inputs[0])
-    mm = k.node("ShaderNodeMix", "Toon over Image", (540, 150), label="Image + toon_mask x toon", data_type="RGBA", blend_type="ADD", clamp_factor=True)
+    mm = k.node("ShaderNodeMix", "Toon over Image", (540, 150), data_type="RGBA", blend_type="ADD", clamp_factor=True)
     k.link(rl.outputs["toon_mask"], mm.inputs[0])
     k.link(rl.outputs["Image"], mm.inputs[A])
     k.link(k.get("Max 123").outputs[0], mm.inputs[B])
@@ -1034,12 +1096,12 @@ def s9_mask():
 def s9_saturation():
     k = Kit(comp_tree(), "comp")
     mx = k.get("Max 123").outputs[0]
-    sm = k.node("ShaderNodeMix", "Saturation", (320, 150), label="lerp(luma, colour, toon_sat)", data_type="RGBA", blend_type="MIX", clamp_factor=False)
+    sm = k.node("ShaderNodeMix", "Saturation", (320, 150), data_type="RGBA", blend_type="MIX", clamp_factor=False)
     comp_insert(k, mx, sm, sm.inputs[B], sm.outputs["Result"])
-    lu = k.node("ShaderNodeVectorMath", "Luma", (100, 300), label="· (0.2127, 0.7152, 0.0722) = luma", operation="DOT_PRODUCT")
+    lu = k.node("ShaderNodeVectorMath", "Luma", (100, 300), operation="DOT_PRODUCT")
     lu.inputs[1].default_value = (0.2126729, 0.7151522, 0.0721750)
     k.link(mx, lu.inputs[0])
-    sc_ = k.node("ShaderNodeMath", "Sat / Coverage", (100, -50), label="toon_sat / coverage", operation="MULTIPLY")
+    sc_ = k.node("ShaderNodeMath", "Sat / Coverage", (100, -50), operation="MULTIPLY")
     k.link(k.get("Render Layers").outputs["toon_sat"], sc_.inputs[0])
     k.link(k.get("1 / Coverage").outputs[0], sc_.inputs[1])
     k.link(sc_.outputs[0], sm.inputs[0])
@@ -1058,39 +1120,39 @@ def normal_group():
     g.interface.new_socket("Normal", in_out="OUTPUT", socket_type="NodeSocketVector")
     k = Kit(g, "Unity Normal Map")
     gi = k.node("NodeGroupInput", "Group Input", (-1100, 0))
-    xy = k.node("ShaderNodeVectorMath", "xy", (-900, 0), label="x 2 − 1 (xy only)", operation="MULTIPLY_ADD")
+    xy = k.node("ShaderNodeVectorMath", "xy", (-900, 0), operation="MULTIPLY_ADD")
     xy.inputs[1].default_value = (2.0, 2.0, 0.0)
     xy.inputs[2].default_value = (-1.0, -1.0, 0.0)
     k.link(gi.outputs["Color"], xy.inputs[0])
-    l2 = k.node("ShaderNodeVectorMath", "len2", (-700, -200), label="x² + y²", operation="DOT_PRODUCT")
+    l2 = k.node("ShaderNodeVectorMath", "len2", (-700, -200), operation="DOT_PRODUCT")
     k.link(xy.outputs[0], l2.inputs[0])
     k.link(xy.outputs[0], l2.inputs[1])
-    om = k.node("ShaderNodeMath", "1 - len2", (-520, -200), label="1 − · (clamp)", operation="SUBTRACT", use_clamp=True)
+    om = k.node("ShaderNodeMath", "1 - len2", (-520, -200), operation="SUBTRACT", use_clamp=True)
     om.inputs[0].default_value = 1.0
     k.link(l2.outputs["Value"], om.inputs[1])
-    z = k.node("ShaderNodeMath", "z", (-340, -200), label="√ = z", operation="SQRT")
+    z = k.node("ShaderNodeMath", "z", (-340, -200), operation="SQRT")
     k.link(om.outputs[0], z.inputs[0])
     sp = k.node("ShaderNodeSeparateXYZ", "split", (-700, 150))
     k.link(xy.outputs[0], sp.inputs[0])
     geo = k.node("ShaderNodeNewGeometry", "Geometry", (-700, -450))
-    at = k.node("ShaderNodeAttribute", "uT", (-520, 400), label="Attribute: uT (tangent)", attribute_name="uT")
-    ab = k.node("ShaderNodeAttribute", "uB", (-520, 150), label="Attribute: uB (bitangent)", attribute_name="uB")
-    tx = k.node("ShaderNodeVectorMath", "T x", (-280, 350), label="T · x", operation="SCALE")
+    at = k.node("ShaderNodeAttribute", "uT", (-520, 400), attribute_name="uT")
+    ab = k.node("ShaderNodeAttribute", "uB", (-520, 150), attribute_name="uB")
+    tx = k.node("ShaderNodeVectorMath", "T x", (-280, 350), operation="SCALE")
     k.link(at.outputs["Vector"], tx.inputs[0])
     k.link(sp.outputs["X"], tx.inputs["Scale"])
-    by = k.node("ShaderNodeVectorMath", "B y", (-280, 120), label="B · y", operation="SCALE")
+    by = k.node("ShaderNodeVectorMath", "B y", (-280, 120), operation="SCALE")
     k.link(ab.outputs["Vector"], by.inputs[0])
     k.link(sp.outputs["Y"], by.inputs["Scale"])
-    nz = k.node("ShaderNodeVectorMath", "N z", (-140, -300), label="N · z", operation="SCALE")
+    nz = k.node("ShaderNodeVectorMath", "N z", (-140, -300), operation="SCALE")
     k.link(geo.outputs["Normal"], nz.inputs[0])
     k.link(z.outputs[0], nz.inputs["Scale"])
-    s1 = k.node("ShaderNodeVectorMath", "add1", (-60, 250), label="+", operation="ADD")
+    s1 = k.node("ShaderNodeVectorMath", "add1", (-60, 250), operation="ADD")
     k.link(tx.outputs[0], s1.inputs[0])
     k.link(by.outputs[0], s1.inputs[1])
-    s2 = k.node("ShaderNodeVectorMath", "add2", (120, 100), label="+", operation="ADD")
+    s2 = k.node("ShaderNodeVectorMath", "add2", (120, 100), operation="ADD")
     k.link(s1.outputs[0], s2.inputs[0])
     k.link(nz.outputs[0], s2.inputs[1])
-    nn = k.node("ShaderNodeVectorMath", "normalize", (300, 100), label="normalize", operation="NORMALIZE")
+    nn = k.node("ShaderNodeVectorMath", "normalize", (300, 100), operation="NORMALIZE")
     k.link(s2.outputs[0], nn.inputs[0])
     go = k.node("NodeGroupOutput", "Group Output", (480, 100))
     k.link(nn.outputs[0], go.inputs["Normal"])
@@ -1098,8 +1160,8 @@ def normal_group():
 
 
 def s10_normal(k, tex):
-    nt = k.node("ShaderNodeTexImage", "Normal Texture", label="Sweater_Normal (Non-Color)", image=image("Sweater_Normal.jpg", "Non-Color"))
-    nm = k.node("ShaderNodeGroup", "Normal Map", label="Unity Normal Map")
+    nt = k.node("ShaderNodeTexImage", "Normal Texture", image=image("Sweater_Normal.jpg", "Non-Color"))
+    nm = k.node("ShaderNodeGroup", "Normal Map")
     nm.node_tree = normal_group()
     k.link(nt.outputs["Color"], nm.inputs["Color"])
     k.link(nm.outputs["Normal"], k.get("Dot Product").inputs[0])
@@ -1107,38 +1169,38 @@ def s10_normal(k, tex):
 
 
 def s10_rim(k, tex):
-    nv = k.node("ShaderNodeVectorMath", "N.V", label="N · V", operation="DOT_PRODUCT")
+    nv = k.node("ShaderNodeVectorMath", "N.V", operation="DOT_PRODUCT")
     k.link(normal_socket(k), nv.inputs[0])
     k.link(k.get("Geometry").outputs["Incoming"], nv.inputs[1])
-    om = k.node("ShaderNodeMath", "1 - N.V", label="1 − N·V (clamp)", operation="SUBTRACT", use_clamp=True)
+    om = k.node("ShaderNodeMath", "1 - N.V", operation="SUBTRACT", use_clamp=True)
     om.inputs[0].default_value = 1.0
     k.link(nv.outputs["Value"], om.inputs[1])
-    pw = k.node("ShaderNodeMath", "Rim Power", label="(·)^1.26", operation="POWER")
+    pw = k.node("ShaderNodeMath", "Rim Power", operation="POWER")
     pw.inputs[1].default_value = RIM["power"]
     k.link(om.outputs[0], pw.inputs[0])
-    re = k.node("ShaderNodeMapRange", "Rim Edge", label="smoothstep(−0.083, 0.759, ·)", interpolation_type="SMOOTHSTEP", clamp=True)
+    re = k.node("ShaderNodeMapRange", "Rim Edge", interpolation_type="SMOOTHSTEP", clamp=True)
     re.inputs["From Min"].default_value = RIM["threshold"] - RIM["softness"]
     re.inputs["From Max"].default_value = RIM["threshold"] + RIM["softness"]
     k.link(pw.outputs[0], re.inputs["Value"])
 
 
 def s10_rimpack(k, tex):
-    rs = k.node("ShaderNodeMath", "Rim x Shade", label="x shade", operation="MULTIPLY")
+    rs = k.node("ShaderNodeMath", "Rim x Shade", operation="MULTIPLY")
     k.link(k.get("Rim Edge").outputs["Result"], rs.inputs[0])
     k.link(k.get("Shadow Strength").outputs["Value"], rs.inputs[1])
-    rf = k.node("ShaderNodeMath", "Rim x Falloff", label="x falloff", operation="MULTIPLY")
+    rf = k.node("ShaderNodeMath", "Rim x Falloff", operation="MULTIPLY")
     k.link(rs.outputs[0], rf.inputs[0])
     k.link(k.get("Spot Falloff").outputs["Toon Falloff"], rf.inputs[1])
-    rc = k.node("ShaderNodeVectorMath", "Rim x Channel", label="channel x ·", operation="SCALE")
+    rc = k.node("ShaderNodeVectorMath", "Rim x Channel", operation="SCALE")
     k.link(k.get("Channel").outputs["Vector"], rc.inputs[0])
     k.link(rf.outputs[0], rc.inputs["Scale"])
     acc = k.get("Light Accumulation")
     k.link(rc.outputs["Vector"], acc.inputs["Glossy Light"])
     acc.inputs["Glossy Color"].default_value = (1e-4, 1e-4, 1e-4, 1)  # not 0: a black lobe is skipped, and its pass stays empty
     rk = RIM["intensity"]
-    a = k.node("ShaderNodeOutputAOV", "AOV rimA", label="AOV: toon_rimA", aov_name="toon_rimA")
+    a = k.node("ShaderNodeOutputAOV", "AOV rimA", aov_name="toon_rimA")
     a.inputs["Color"].default_value = tuple(0.65 * rk * c for c in RIM["color"]) + (1,)
-    a = k.node("ShaderNodeOutputAOV", "AOV rimB", label="AOV: toon_rimB", aov_name="toon_rimB")
+    a = k.node("ShaderNodeOutputAOV", "AOV rimB", aov_name="toon_rimB")
     a.inputs["Color"].default_value = tuple(0.35 * LIGHT_INTENSITY * rk * c for c in RIM["color"]) + (1,)
 
 
@@ -1156,28 +1218,28 @@ def s10_comp():
     rl = k.get("Render Layers")
     k.get("Max 12").location = (-90, 230)  # make room for the "light + rim" adds
     k.get("Max 123").location = (110, 60)
-    r = k.node("CompositorNodeSeparateColor", "R", (-1200, -750), label="per-light rim weights R")
+    r = k.node("CompositorNodeSeparateColor", "R", (-1200, -750))
     k.link(rl.outputs["Glossy Direct"], r.inputs[0])
     rims = {}
     for j, nm in enumerate(("toon_rimA", "toon_rimB")):  # same coverage divide as toon_albedo (9.5)
-        u = k.node("ShaderNodeVectorMath", nm + " / Coverage", (-1200, -1450 - j * 180), label=nm + " / coverage", operation="SCALE")
+        u = k.node("ShaderNodeVectorMath", nm + " / Coverage", (-1200, -1450 - j * 180), operation="SCALE")
         k.link(rl.outputs[nm], u.inputs[0])
         k.link(k.get("1 / Coverage").outputs[0], u.inputs["Scale"])
         rims[nm] = u.outputs[0]
     for i in range(3):
         y = 350 - i * 300
         hd = k.get(f"hd {i + 1}")
-        rb = k.node("ShaderNodeVectorMath", f"rimB x hd {i + 1}", (-1000, -700 - i * 220), label="rimB x hd_color", operation="MULTIPLY")
+        rb = k.node("ShaderNodeVectorMath", f"rimB x hd {i + 1}", (-1000, -700 - i * 220), operation="MULTIPLY")
         k.link(rims["toon_rimB"], rb.inputs[0])
         k.link(hd.outputs[0], rb.inputs[1])
-        ra = k.node("ShaderNodeVectorMath", f"rim colour {i + 1}", (-800, -700 - i * 220), label="+ rimA", operation="ADD")
+        ra = k.node("ShaderNodeVectorMath", f"rim colour {i + 1}", (-800, -700 - i * 220), operation="ADD")
         k.link(rims["toon_rimA"], ra.inputs[0])
         k.link(rb.outputs[0], ra.inputs[1])
-        rw = k.node("ShaderNodeVectorMath", f"rim {i + 1}", (-600, -700 - i * 220), label=f"x R.{'RGB'[i]}", operation="SCALE")
+        rw = k.node("ShaderNodeVectorMath", f"rim {i + 1}", (-600, -700 - i * 220), operation="SCALE")
         k.link(ra.outputs[0], rw.inputs[0])
         k.link(r.outputs[i], rw.inputs["Scale"])
         li = k.get(f"Light {i + 1}")
-        ad = k.node("ShaderNodeVectorMath", f"Light {i + 1} + rim", (-380, y - 60), label=f"light {i + 1} + rim", operation="ADD")
+        ad = k.node("ShaderNodeVectorMath", f"Light {i + 1} + rim", (-380, y - 60), operation="ADD")
         for l in [l for l in k.t.links if l.from_socket == li.outputs[0]]:
             k.link(ad.outputs[0], l.to_socket)
         k.link(li.outputs[0], ad.inputs[0])
@@ -1219,8 +1281,8 @@ def fog_group():
     cam_pos = SHOT["pos"]
     Hs = (FOG["maxh"] - FOG["base"]) * 0.144765
 
-    def m(name, op, loc, a=None, b=None, label=None):
-        nd = k.node("ShaderNodeMath", name, loc, label=label, operation=op)
+    def m(name, op, loc, a=None, b=None):
+        nd = k.node("ShaderNodeMath", name, loc, operation=op)
         for i, v in enumerate((a, b)):
             if v is None:
                 continue
@@ -1230,29 +1292,29 @@ def fog_group():
                 nd.inputs[i].default_value = v
         return nd.outputs[0]
 
-    dv = k.node("ShaderNodeVectorMath", "ray", (-1100, -100), label="position − camera", operation="SUBTRACT")
+    dv = k.node("ShaderNodeVectorMath", "ray", (-1100, -100), operation="SUBTRACT")
     k.link(gi.outputs["Position"], dv.inputs[0])
     dv.inputs[1].default_value = tuple(cam_pos)
     cam = bpy.data.objects["Shot Camera"]
     for i, ax in enumerate("XYZ"):  # follows the camera, so the fog stays right when you move it
         drive(dv.inputs[1], i, "c", c=(cam, "TRANSFORMS", "LOC_" + ax))
-    ln = k.node("ShaderNodeVectorMath", "t", (-900, 0), label="length t", operation="LENGTH")
+    ln = k.node("ShaderNodeVectorMath", "t", (-900, 0), operation="LENGTH")
     k.link(dv.outputs[0], ln.inputs[0])
-    dz = k.node("ShaderNodeVectorMath", "rise", (-900, -200), label="· (0,0,1) = rise", operation="DOT_PRODUCT")
+    dz = k.node("ShaderNodeVectorMath", "rise", (-900, -200), operation="DOT_PRODUCT")
     k.link(dv.outputs[0], dz.inputs[0])
     dz.inputs[1].default_value = (0, 0, 1)
     t = ln.outputs["Value"]
-    cosz = m("cos", "DIVIDE", (-700, -200), dz.outputs["Value"], m("t safe", "MAXIMUM", (-700, -50), t, 1e-6, label="max(t, ε)"), label="rise / t")
-    tc = m("t clip", "MINIMUM", (-700, 150), t, FOG["maxd"], label="min(t, 70)")
-    kk = m("k", "DIVIDE", (-500, -50), m("tc cos", "MULTIPLY", (-500, 150), tc, cosz, label="x"), Hs, label="/ H")
-    kk = m("k safe", "MAXIMUM", (-300, -50), kk, 1e-4, label="max(·, ε)")
-    e = m("exp -k", "EXPONENT", (-100, -150), m("-k", "MULTIPLY", (-300, -200), kk, -1.0, label="x −1"), label="e^(·)")
-    ff = m("ff", "DIVIDE", (100, -50), m("1-e", "SUBTRACT", (100, -200), 1.0, e, label="1 − ·"), kk, label="/ k")
-    od = m("od", "MULTIPLY", (300, 50), m("tc ff", "MULTIPLY", (300, -100), tc, ff, label="x t"),
-           (1.0 / FOG["mfp"]) * math.exp(-(cam_pos.z - FOG["base"]) / Hs), label="x density at camera")
+    cosz = m("cos", "DIVIDE", (-700, -200), dz.outputs["Value"], m("t safe", "MAXIMUM", (-700, -50), t, 1e-6))
+    tc = m("t clip", "MINIMUM", (-700, 150), t, FOG["maxd"])
+    kk = m("k", "DIVIDE", (-500, -50), m("tc cos", "MULTIPLY", (-500, 150), tc, cosz), Hs)
+    kk = m("k safe", "MAXIMUM", (-300, -50), kk, 1e-4)
+    e = m("exp -k", "EXPONENT", (-100, -150), m("-k", "MULTIPLY", (-300, -200), kk, -1.0))
+    ff = m("ff", "DIVIDE", (100, -50), m("1-e", "SUBTRACT", (100, -200), 1.0, e), kk)
+    od = m("od", "MULTIPLY", (300, 50), m("tc ff", "MULTIPLY", (300, -100), tc, ff),
+           (1.0 / FOG["mfp"]) * math.exp(-(cam_pos.z - FOG["base"]) / Hs))
     drive(od.node.inputs[1], None, f"{1.0 / FOG['mfp']}*exp(-(cz-{FOG['base']})/{Hs:.5f})", cz=(cam, "TRANSFORMS", "LOC_Z"))
-    tr = m("T", "EXPONENT", (500, 50), m("-od", "MULTIPLY", (500, -100), od, -1.0, label="x −1"), label="transmittance e^(−·)")
-    sc_ = k.node("ShaderNodeVectorMath", "attenuate", (700, 150), label="image x T", operation="SCALE")
+    tr = m("T", "EXPONENT", (500, 50), m("-od", "MULTIPLY", (500, -100), od, -1.0))
+    sc_ = k.node("ShaderNodeVectorMath", "attenuate", (700, 150), operation="SCALE")
     k.link(gi.outputs["Image"], sc_.inputs[0])
     k.link(tr, sc_.inputs["Scale"])
     go = k.node("NodeGroupOutput", "Group Output", (900, 150))
@@ -1262,7 +1324,7 @@ def fog_group():
 
 def s11_fog():
     k = Kit(comp_tree(), "comp")
-    fg = k.node("CompositorNodeGroup", "Height Fog", (800, 150), label="HDRP Height Fog")
+    fg = k.node("CompositorNodeGroup", "Height Fog", (800, 150))
     fg.node_tree = fog_group()
     k.get("Group Output").location = (2600, 0)  # make room for fog, DOF, vignette and grade
     comp_insert(k, k.get("Toon over Image").outputs["Result"], fg, fg.inputs["Image"], fg.outputs[0])
@@ -1283,20 +1345,20 @@ def s11_dof():
     bb = [body.matrix_world @ Vector(c) for c in body.bound_box]
     focus.location = sum(bb, Vector()) / 8
     offset = DOF["near"] - (sc.camera.matrix_world.translation - focus.location).length
-    a = k.node("ShaderNodeMath", "z - near", (700, -300), label="depth − near (driven)", operation="SUBTRACT")
+    a = k.node("ShaderNodeMath", "z - near", (700, -300), operation="SUBTRACT")
     a.inputs[1].default_value = DOF["near"]
     drive(a.inputs[1], None, f"d + {offset:.4f}", d=(sc.camera, "LOC_DIFF", focus))
     k.link(z, a.inputs[0])
-    b = k.node("ShaderNodeMath", "coc01", (880, -300), label="/ 0.32 (clamp)", operation="DIVIDE", use_clamp=True)
+    b = k.node("ShaderNodeMath", "coc01", (880, -300), operation="DIVIDE", use_clamp=True)
     b.inputs[1].default_value = DOF["far"] - DOF["near"]
     k.link(a.outputs[0], b.inputs[0])
-    c = k.node("ShaderNodeMath", "CoC", (1060, -300), label=f"x {radius:.2f} px = blur radius", operation="MULTIPLY")
+    c = k.node("ShaderNodeMath", "CoC", (1060, -300), operation="MULTIPLY")
     c.inputs[1].default_value = radius
     k.link(b.outputs[0], c.inputs[0])
     bk = k.node("CompositorNodeBokehImage", "Bokeh Image", (1060, -550))
     bk.inputs["Flaps"].default_value = 5
     bk.inputs["Roundness"].default_value = 1.0
-    bb = k.node("CompositorNodeBokehBlur", "Depth of Field", (1300, 150), label="Bokeh Blur")
+    bb = k.node("CompositorNodeBokehBlur", "Depth of Field", (1300, 150))
     comp_insert(k, k.get("Height Fog").outputs[0], bb, bb.inputs["Image"], bb.outputs[0])
     k.link(bk.outputs[0], bb.inputs["Bokeh"])
     k.link(c.outputs[0], bb.inputs["Size"])
@@ -1309,14 +1371,14 @@ def s12_ao():
     vl.use_pass_ambient_occlusion = True
     vl.eevee.ambient_occlusion_distance = AO_DIST
     k = Kit(comp_tree(), "comp")
-    p = k.node("ShaderNodeMath", "AO^2", (360, -250), label="AO²", operation="POWER")
+    p = k.node("ShaderNodeMath", "AO^2", (360, -250), operation="POWER")
     p.inputs[1].default_value = AO_POWER
     k.link(k.get("Render Layers").outputs["Ambient Occlusion"], p.inputs[0])
-    t = k.node("ShaderNodeMix", "AO colour", (540, -150), label="lerp(SSAO colour, white, AO²)", data_type="RGBA", blend_type="MIX", clamp_factor=True)
+    t = k.node("ShaderNodeMix", "AO colour", (540, -150), data_type="RGBA", blend_type="MIX", clamp_factor=True)
     t.inputs[A].default_value = SSAO_COLOR + (1,)
     t.inputs[B].default_value = (1, 1, 1, 1)
     k.link(p.outputs[0], t.inputs[0])
-    x = k.node("ShaderNodeMix", "AO Tint", (540, 150), label="toon x tint", data_type="RGBA", blend_type="MULTIPLY", clamp_factor=True)
+    x = k.node("ShaderNodeMix", "AO Tint", (540, 150), data_type="RGBA", blend_type="MULTIPLY", clamp_factor=True)
     k.link(t.outputs["Result"], x.inputs[B])
     # The tint goes on the toon colour, before it is added over Image, so only the character gets it.
     comp_insert(k, k.get("Saturation").outputs["Result"], x, x.inputs[A], x.outputs["Result"])
@@ -1339,8 +1401,8 @@ def vignette_group():
     ic = k.node("CompositorNodeImageCoordinates", "Image Coordinates", (-900, 0))
     k.link(gi.outputs["Image"], ic.inputs[0])
 
-    def m(name, op, loc, a=None, b=None, label=None, clamp=False):
-        nd = k.node("ShaderNodeMath", name, loc, label=label, operation=op, use_clamp=clamp)
+    def m(name, op, loc, a=None, b=None, clamp=False):
+        nd = k.node("ShaderNodeMath", name, loc, operation=op, use_clamp=clamp)
         for i, v in enumerate((a, b)):
             if v is None:
                 continue
@@ -1353,18 +1415,18 @@ def vignette_group():
     sq = []
     for i, ax in enumerate("xy"):
         y = 200 - i * 300
-        sp = k.node("ShaderNodeVectorMath", ax, (-650, y), label=f"{ax} (0…1)", operation="DOT_PRODUCT")
+        sp = k.node("ShaderNodeVectorMath", ax, (-650, y), operation="DOT_PRODUCT")
         k.link(ic.outputs["Normalized"], sp.inputs[0])
         sp.inputs[1].default_value = (1.0, 0, 0) if i == 0 else (0, 1.0, 0)
-        d = m(ax + " -0.5", "SUBTRACT", (-450, y), sp.outputs["Value"], 0.5, label="− 0.5")
-        d = m(ax + " abs", "ABSOLUTE", (-270, y), d, label="|·|")
-        d = m(ax + " x1.5", "MULTIPLY", (-90, y), d, 1.5, label="x 1.5 (clamp)", clamp=True)
-        d = m(ax + " ^4.75", "POWER", (90, y), d, 4.75, label="(·)^4.75")
-        sq.append(m(ax + " sq", "MULTIPLY", (270, y), d, d, label="(·)²"))
-    s = m("sum", "ADD", (450, 50), sq[0], sq[1], label="+")
-    v = m("1-sum", "SUBTRACT", (630, 50), 1.0, s, label="1 − · (clamp)", clamp=True)
-    v = m("vf", "POWER", (810, 50), v, 5.0, label="(·)⁵ = vignette")
-    sc_ = k.node("ShaderNodeVectorMath", "darken", (990, 150), label="image x vignette", operation="SCALE")
+        d = m(ax + " -0.5", "SUBTRACT", (-450, y), sp.outputs["Value"], 0.5)
+        d = m(ax + " abs", "ABSOLUTE", (-270, y), d)
+        d = m(ax + " x1.5", "MULTIPLY", (-90, y), d, 1.5, clamp=True)
+        d = m(ax + " ^4.75", "POWER", (90, y), d, 4.75)
+        sq.append(m(ax + " sq", "MULTIPLY", (270, y), d, d))
+    s = m("sum", "ADD", (450, 50), sq[0], sq[1])
+    v = m("1-sum", "SUBTRACT", (630, 50), 1.0, s, clamp=True)
+    v = m("vf", "POWER", (810, 50), v, 5.0)
+    sc_ = k.node("ShaderNodeVectorMath", "darken", (990, 150), operation="SCALE")
     k.link(gi.outputs["Image"], sc_.inputs[0])
     k.link(v, sc_.inputs["Scale"])
     go = k.node("NodeGroupOutput", "Group Output", (1170, 150))
@@ -1374,7 +1436,7 @@ def vignette_group():
 
 def s12_vignette():
     k = Kit(comp_tree(), "comp")
-    vg = k.node("CompositorNodeGroup", "Vignette", (1800, 150), label="HDRP Vignette")
+    vg = k.node("CompositorNodeGroup", "Vignette", (1800, 150))
     vg.node_tree = vignette_group()
     comp_insert(k, k.get("Depth of Field").outputs[0], vg, vg.inputs["Image"], vg.outputs[0])
     return k.take()
@@ -1396,8 +1458,8 @@ def grade_group():
     k = Kit(g, "grade")
     gi = k.node("NodeGroupInput", "Group Input", (-1400, 0))
 
-    def vm(name, op, loc, a, b=None, label=None, scale=None):
-        nd = k.node("ShaderNodeVectorMath", name, loc, label=label, operation=op)
+    def vm(name, op, loc, a, b=None, scale=None):
+        nd = k.node("ShaderNodeVectorMath", name, loc, operation=op)
         k.link(a, nd.inputs[0])
         if b is not None:
             if isinstance(b, bpy.types.NodeSocket):
@@ -1408,22 +1470,22 @@ def grade_group():
             nd.inputs["Scale"].default_value = scale
         return nd.outputs[0] if op not in ("DOT_PRODUCT",) else nd.outputs["Value"]
 
-    def mat3(col, M, x, label):
-        cb = k.node("ShaderNodeCombineXYZ", label + " out", (x + 200, -0), label=label)
+    def mat3(col, M, x, name):
+        cb = k.node("ShaderNodeCombineXYZ", name + " out", (x + 200, -0))
         for i in range(3):
-            d = vm(f"{label} row {i}", "DOT_PRODUCT", (x, 200 - i * 200), col, tuple(M[i]), label=f"· row {i + 1}")
+            d = vm(f"{name} row {i}", "DOT_PRODUCT", (x, 200 - i * 200), col, tuple(M[i]))
             k.link(d, cb.inputs[i])
         return cb.outputs[0]
 
-    x = vm("exposure", "SCALE", (-1200, 0), gi.outputs["Image"], label="x 2^0.3 (post exposure)", scale=2 ** GRADE["post_exposure"])
+    x = vm("exposure", "SCALE", (-1200, 0), gi.outputs["Image"], scale=2 ** GRADE["post_exposure"])
     x = mat3(x, M_S2AP0, -1000, "sRGB → ACES AP0")
-    x = vm("pos", "MAXIMUM", (-550, 0), x, (0, 0, 0), label="max(·, 0)")
-    x = vm("/0.18", "SCALE", (-370, 0), x, label="/ 0.18", scale=1 / 0.18)
-    x = vm("contrast", "POWER", (-190, 0), x, (GRADE["contrast"],) * 3, label="^0.9 (contrast −10)")
-    x = vm("x0.18", "SCALE", (-10, 0), x, label="x 0.18", scale=0.18)
+    x = vm("pos", "MAXIMUM", (-550, 0), x, (0, 0, 0))
+    x = vm("/0.18", "SCALE", (-370, 0), x, scale=1 / 0.18)
+    x = vm("contrast", "POWER", (-190, 0), x, (GRADE["contrast"],) * 3)
+    x = vm("x0.18", "SCALE", (-10, 0), x, scale=0.18)
     x = mat3(x, M_AP0AP1, 170, "AP0 → AP1")
-    lu = vm("AP1 luma", "DOT_PRODUCT", (620, -250), x, AP1_LUMA, label="AP1 luma")
-    sm = k.node("ShaderNodeMix", "saturation", (800, 0), label="lerp(luma, ·, 1.03)", data_type="RGBA", blend_type="MIX", clamp_factor=False)
+    lu = vm("AP1 luma", "DOT_PRODUCT", (620, -250), x, AP1_LUMA)
+    sm = k.node("ShaderNodeMix", "saturation", (800, 0), data_type="RGBA", blend_type="MIX", clamp_factor=False)
     sm.inputs[0].default_value = GRADE["saturation"]
     k.link(lu, sm.inputs[A])
     k.link(x, sm.inputs[B])
@@ -1435,7 +1497,7 @@ def grade_group():
 
 def s12_grade():
     k = Kit(comp_tree(), "comp")
-    gg = k.node("CompositorNodeGroup", "Color Adjustments", (2050, 150), label="HDRP Color Adjustments")
+    gg = k.node("CompositorNodeGroup", "Color Adjustments", (2050, 150))
     gg.node_tree = grade_group()
     comp_insert(k, k.get("Vignette").outputs[0], gg, gg.inputs["Image"], gg.outputs[0])
     k.get("Group Output").location = (2300, 150)
@@ -1478,18 +1540,18 @@ def s13_empty():
 
 
 def s13_mask(k, tex):
-    tc = k.node("ShaderNodeTexCoord", "Collar Coord", label="Texture Coordinate (Object: ShadowCollar)",
+    tc = k.node("ShaderNodeTexCoord", "Collar Coord",
                 object=bpy.data.objects[COLLAR["name"]])
-    ln = k.node("ShaderNodeVectorMath", "Collar Distance", label="Length = distance in Empty units", operation="LENGTH")
+    ln = k.node("ShaderNodeVectorMath", "Collar Distance", operation="LENGTH")
     k.link(tc.outputs["Object"], ln.inputs[0])
-    ed = k.node("ShaderNodeMapRange", "Collar Edge", label="outside? smoothstep(0.9, 1, d)", interpolation_type="SMOOTHSTEP", clamp=True)
+    ed = k.node("ShaderNodeMapRange", "Collar Edge", interpolation_type="SMOOTHSTEP", clamp=True)
     ed.inputs["From Min"].default_value = COLLAR["edge"]
     ed.inputs["From Max"].default_value = 1.0
     k.link(ln.outputs["Value"], ed.inputs["Value"])
 
 
 def s13_combine(k, tex):
-    xm = k.node("ShaderNodeMath", "x Collar", label="x outside the collar shadow", operation="MULTIPLY")
+    xm = k.node("ShaderNodeMath", "x Collar", operation="MULTIPLY")
     k.link(k.get("Facing x Seeing").outputs["Value"], xm.inputs[0])
     k.link(k.get("Collar Edge").outputs["Result"], xm.inputs[1])
     k.link(xm.outputs["Value"], k.get("Shadow Strength").inputs[0])
@@ -1505,10 +1567,8 @@ def s14_material(k, tex):
     li, ss = DAY["light_intensity"], DAY["self_shadow"]
     k.get("Light Weight").inputs[1].default_value = li
     k.get("lc").inputs["Scale"].default_value = li
-    k.get("Light Weight").label = k.get("lc").label = f"x Light Intensity {li}"
     k.get("Shadow Strength").inputs[1].default_value = ss
     k.get("Shadow Strength").inputs[2].default_value = 1.0 - ss
-    k.get("Shadow Strength").label = f"x {ss} + {1.0 - ss:.2f}"
     k.touched |= {"Light Weight", "lc", "Shadow Strength"}
     if k.name == "Skin":
         k.get("AOV sat").inputs["Value"].default_value = DAY["sat_skin"]
@@ -1551,8 +1611,14 @@ STEPS = {
     6: [S("s6_uv", s6_uv), S("s6_lookup", s6_lookup), S("s6_albedo", s6_albedo)],
     7: [S("s7_cull", s7_cull, "scene", ("props", "MATERIAL", "Body", "Backface", None)),
         S("s7_material", s7_material, "scene", ("nodes", "Outline")),
-        S("s7_hull", s7_hull, "scene", ("geo", "Body_Outline")),
+        S("s7_geo_copy", s7_copy, "scene", ("geo", "Body_Outline")),
+        S("s7_geo_sockets", lambda: set(), "scene", ("geo", "Body_Outline", "sidebar")),
         S("s7_visibility", lambda: set(), "scene", ("props", "OBJECT", "Body_Outline", "Shadow", None)),
+        S("s7_geo_push", ol_push, "scene", ("geo", "Body_Outline")),
+        S("s7_geo_flip", ol_flip, "scene", ("geo", "Body_Outline")),
+        S("s7_geo_normal", ol_normal, "scene", ("geo", "Body_Outline")),
+        S("s7_geo_mask", ol_mask, "scene", ("geo", "Body_Outline")),
+        S("s7_geo_faces", ol_faces, "scene", ("geo", "Body_Outline")),
         S("s7_modifier", lambda: set(), "scene", ("props", "MODIFIER", "Body_Outline", "", None)),
         S("s7_sweater", s7_sweater, "scene", ("props", "MODIFIER", "Sweater_Outline", "", None))],
     8: [S("s8_lights", s8_lights, "scene", ("props", "OBJECT", "Spot Light (2)", "", "CUSTOM")),

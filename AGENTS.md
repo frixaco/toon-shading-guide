@@ -44,6 +44,7 @@ The shell is PowerShell. Python exists only inside Blender:
   - `GUIDE_NO_VIEWPORT=1` skips the 14 s viewport shots.
   - Blender 5.3 needs `--enable-event-simulate` for `window.event_simulate`.
   - The screen is 2560×1440.
+  - On a Mac, run Blender from `/Applications/Blender.app/Contents/MacOS/Blender` with `--window-geometry 0 0 1512 945`. The Color Management shots (`s1_viewtransform`, `s12_aces`, `s14_view`) click at Windows coordinates and come out wrong there; keep the existing ones. The repo's `node_modules` is a Windows install, so build the web app from a copy with its own `npm ci`.
 - Web, from `web/`:
   - `npm run dev` serves on port 5173.
   - `npm run build` runs `tsc --noEmit` and `vite build`.
@@ -59,6 +60,9 @@ The shell is PowerShell. Python exists only inside Blender:
 - The reader is a programmer comfortable with math and physics, and a Blender beginner who knows a few shader nodes.
   - Explain every node from first principles: what question it answers and why this formula. "Just to get the colour we want" is not an explanation.
   - Introduce a concept where it's first used.
+- Never give a node a custom label or name, in `guide_lib.py` or in the text. Refer to a node by its Blender title and setting, for example "the Math node set to Multiply Add (0.942, 0.058)", so the reader finds it in the editor. Names of objects, materials, node groups, attributes and AOVs are fine.
+- Build node trees in small pieces, one sub-step and one screenshot per piece, so each shot shows a few readable nodes. `shots.py` frames the nodes a sub-step returns (or touches).
+- Write plain English: short sentences, one action per "Do this" item, and each wire as "X's Socket output → Y's Socket input".
 - Every "add this / wire X to Y" instruction gets a screenshot. Each section's `data-state` should show the value being discussed (`show: ...`).
 - Only state Blender or Unity behaviour that has been checked. Otherwise word it as a possibility.
 - Page text sits inside template literals. In a single-quoted string inside one, such as a `shot()` caption, an apostrophe must be written `\'`, or the build breaks.

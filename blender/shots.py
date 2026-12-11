@@ -27,7 +27,12 @@ def main_region(a):
     return next(r for r in a.regions if r.type == "WINDOW")
 
 
+def redraw():
+    bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=1)
+
+
 def shoot(a, name):
+    redraw()
     with bpy.context.temp_override(window=win(), area=a, region=main_region(a)):
         bpy.ops.screen.screenshot_area(filepath=os.path.join(OUT, name + ".png"))
     print("## shot", name, a.width, a.height)
@@ -94,6 +99,7 @@ def target_mat(sub):
 
 def gen():
     bpy.context.preferences.view.ui_scale = 1.25
+    bpy.context.preferences.view.smooth_view = 0  # no zoom animation in the shots
     big = area("VIEW_3D")
     yield 0.5
     # widen the right-hand column (Outliner + Properties) so labels are not cut off
@@ -106,6 +112,8 @@ def gen():
     yield 0.6
     steps = [int(s) for s in ONLY.split(",")] if ONLY else list(range(1, G.LAST + 1))
     for n in steps:
+        big.ui_type = "VIEW_3D"  # a node editor left open on a deleted tree can crash Blender during the rebuild
+        yield 0.2
         G.build_to(n - 1) if n > 1 else G.base_scene()
         yield 0.3
         for sub, touched in G.iter_step(n):
@@ -164,12 +172,18 @@ def gen():
                 bpy.context.view_layer.objects.active = ob
                 ob.modifiers.active = ob.modifiers[0]
                 tree = ob.modifiers[0].node_group
-                editor(big, "GeometryNodeTree", tree)
-                touched = set()
+                sp = editor(big, "GeometryNodeTree", tree)
+                if len(spec) > 2 and spec[2] == "sidebar":  # opens on the Group tab, with the group's sockets
+                    sp.show_region_ui = True
             select(tree, touched)
             yield 0.3
-            frame(big, bool(touched) and kind in ("nodes", "comp"))
+            redraw()  # new nodes have no size until they are drawn once; framing needs it
+            fit = bool(touched) and kind in ("nodes", "comp", "geo")
+            frame(big, fit)
             yield 0.5
+            redraw()
+            frame(big, fit)  # again, once every new node has been drawn and has its real size
+            yield 0.8
             shoot(big, sub.key)
             select(tree, set())
             big.spaces.active.pin = False
