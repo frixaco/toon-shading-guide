@@ -628,6 +628,7 @@ export class Viewer {
     const notes: string[] = [];
     if (lv >= 112) notes.push('Not in this viewer: depth of field. Use Compare to see it.');
     if (lv >= 120) notes.push('Not in this viewer: ambient occlusion tint.');
+    if (lv >= 121) notes.push('Not in this viewer: bloom.');
     if (lv >= 123 && lv < 140) notes.push('ACES here is a close fit, not the exact OCIO transform.');
     // step 14: the day look swaps the lamp colours and three dials
     const day = lv >= 140, D = S.day;

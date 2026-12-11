@@ -64,7 +64,7 @@ REFS = {
     9: {"s9_cap": [("s9_cap", False)], "s9_mask": [("s9_max", False)], "end": [("s9_sat", False)]},
     10: {"end": [("s10_rim", False)]},
     11: {"s11_camera": [("s11_cam", False)], "s11_fog": [("s11_fog", False)], "end": [("s11_dof", False)]},
-    12: {"s12_ao": [("s12_ao", False)], "s12_grade": [("s12_grade", False)], "end": [("s12_final", False)]},
+    12: {"s12_ao": [("s12_ao", False)], "s12_vignette": [("s12_vignette", False)], "s12_grade": [("s12_grade", False)], "end": [("s12_final", False)]},
     13: {"end": [("s13_collar", False)]},
     14: {"end": [("s14_day", False)]},
 }

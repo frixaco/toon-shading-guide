@@ -71,6 +71,9 @@ FLOOR_EMIT = tuple(c * EXPOSURE for c in (561.35, 766.6813, 937.056641))  # BG _
 FOG = dict(mfp=80.0, base=0.0, maxh=50.0, maxd=70.0)
 DOF = dict(near=1.68, far=2.0, radius_1080=13.0)
 GRADE = dict(post_exposure=0.3, contrast=0.9, saturation=1.03)
+# HDRP's default volume profile turns bloom on (intensity 0.2, threshold 0); the scene's volume keeps it.
+# HDRP mixes the blur in with lerp(image, blur, 2^intensity - 1).
+BLOOM_MIX = round(2 ** 0.2 - 1, 3)
 AO_DIST, AO_POWER = 0.25, 2.0
 # Step 13: an Empty whose stretched sphere marks the collar's shadow on the upper chest.
 COLLAR = dict(name="ShadowCollar", loc=Vector((0.0, -0.03, 1.10)), scale=Vector((0.18, 0.14, 0.08)), edge=0.9)
@@ -1434,11 +1437,28 @@ def vignette_group():
     return g
 
 
+def s12_bloom():
+    # Threshold 0: the whole image is blurred, not only its highlights. The Glare output is that blur
+    # alone, with the image's own brightness, so a plain mix keeps the overall brightness, as HDRP does.
+    # Size 0.5 (the default) is the closest match to HDRP's scatter 0.7.
+    k = Kit(comp_tree(), "comp")
+    g = k.node("CompositorNodeGlare", "Glare", (1800, 500))
+    g.inputs["Type"].default_value = "Bloom"
+    g.inputs["Threshold"].default_value = 0.0
+    m = k.node("ShaderNodeMix", "Bloom Mix", (2050, 150), data_type="RGBA", blend_type="MIX", clamp_factor=True)
+    m.inputs[0].default_value = BLOOM_MIX
+    dof = k.get("Depth of Field").outputs[0]
+    comp_insert(k, dof, m, m.inputs[A], m.outputs["Result"])
+    k.link(dof, g.inputs["Image"])
+    k.link(g.outputs["Glare"], m.inputs[B])
+    return k.take()
+
+
 def s12_vignette():
     k = Kit(comp_tree(), "comp")
-    vg = k.node("CompositorNodeGroup", "Vignette", (1800, 150))
+    vg = k.node("CompositorNodeGroup", "Vignette", (2300, 150))
     vg.node_tree = vignette_group()
-    comp_insert(k, k.get("Depth of Field").outputs[0], vg, vg.inputs["Image"], vg.outputs[0])
+    comp_insert(k, k.get("Bloom Mix").outputs["Result"], vg, vg.inputs["Image"], vg.outputs[0])
     return k.take()
 
 
@@ -1497,10 +1517,10 @@ def grade_group():
 
 def s12_grade():
     k = Kit(comp_tree(), "comp")
-    gg = k.node("CompositorNodeGroup", "Color Adjustments", (2050, 150))
+    gg = k.node("CompositorNodeGroup", "Color Adjustments", (2550, 150))
     gg.node_tree = grade_group()
     comp_insert(k, k.get("Vignette").outputs[0], gg, gg.inputs["Image"], gg.outputs[0])
-    k.get("Group Output").location = (2300, 150)
+    k.get("Group Output").location = (2800, 150)
     return k.take()
 
 
@@ -1640,6 +1660,7 @@ STEPS = {
          S("s11_dof", s11_dof, "scene", ("comp",))],
     12: [S("s12_ao", s12_ao, "scene", ("comp",)),
          S("s12_aopass", lambda: set(), "scene", ("props", "VIEW_LAYER", None, "Ambient Occlusion", None)),
+         S("s12_bloom", s12_bloom, "scene", ("comp",)),
          S("s12_vignette", s12_vignette, "scene", ("comp",)),
          S("s12_grade", s12_grade, "scene", ("comp",)), S("s12_grade_group", lambda: set(), "scene", ("cgroup", "Color Adjustments")),
          S("s12_aces", s12_aces, "scene", ("props", "RENDER", None, "View Transform", "CM")),

@@ -183,7 +183,7 @@ def gen():
             yield 0.5
             redraw()
             frame(big, fit)  # again, once every new node has been drawn and has its real size
-            yield 0.8
+            yield 2.5 if kind == "comp" else 0.8  # the compositor re-runs first (bloom is slow), then the editor redraws
             shoot(big, sub.key)
             select(tree, set())
             big.spaces.active.pin = False

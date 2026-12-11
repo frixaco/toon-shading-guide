@@ -1,7 +1,7 @@
 import { sec, shot, box, img } from './kit';
 
 export const step12 = {
-  title: 'Finishing: AO tint, vignette, grade, ACES',
+  title: 'Finishing: AO tint, bloom, vignette, grade, ACES',
   html: [
     sec({ mode: 'toon', lv: 120, cam: 'shot', label: 'AO tint: occluded creases pulled toward a warm red (Compare to see it)', ref: 's12_ao' }, `
       <h2>12.1 Ambient occlusion, used as a colour</h2>
@@ -37,8 +37,35 @@ export const step12 = {
       They come out at different strengths. Squaring makes EEVEE's crease values darker (0.8 becomes 0.64).
       That matches the strength of the Unity render. It does not change where the occlusion is.</p>`)}
     `),
-    sec({ mode: 'toon', lv: 121, cam: 'shot', label: 'Vignette: corners darkened, centre untouched' }, `
-      <h2>12.2 Vignette: steer the eye to the centre</h2>
+    sec({ mode: 'toon', lv: 121, cam: 'shot', label: 'Bloom and vignette (Compare to see the bloom)', ref: 's12_vignette' }, `
+      <h2>12.2 Bloom and vignette</h2>
+      <p>HDRP finishes the image in one last pass. It mixes in the bloom first, then applies the vignette, then the grade of 12.3.
+      We build the same order.</p>
+      <h3>Bloom: a soft glow</h3>
+      <p><b>Bloom</b> spreads light from each pixel into its neighbours, like light that scatters inside a camera lens.
+      HDRP blurs the image at several sizes, from a few pixels to most of the frame, and adds the blurs together.
+      Then it mixes the blur into the image: <code>lerp(image, blur, 2<sup>intensity</sup> − 1)</code>.</p>
+      <p>The scene's own volume does not set bloom. But HDRP's default volume profile turns it on, at intensity 0.2, so Unity applies it.
+      So the mix factor is 2<sup>0.2</sup> − 1 = <b>0.149</b>: 85 % image, 15 % blur.</p>
+      <p>Its <b>threshold is 0</b>, so the whole image is blurred, not only the highlights.
+      A mix does not add light: the overall brightness stays the same. The light only moves.
+      Dark pixels next to bright ones get lighter, and the bright ones lose a little.
+      That gives the soft glow around the lit skin.</p>
+      <p>Blender's <b>Glare</b> node, set to <b>Bloom</b>, makes the same kind of blur. Its <b>Glare</b> output is the blur alone, at the image's own brightness.
+      So one Mix Color node does the rest. Leave Size at <code>0.5</code>, the default. It is the closest match to how far Unity's bloom spreads.</p>
+      ${box('do', 'Do this', `<ol>
+        <li>In the Compositor, add a <b>Glare</b> node: press <kbd>Shift A</kbd>, type <code>Glare</code>, and press <kbd>Enter</kbd>.</li>
+        <li>Set its <b>Type</b> to <b>Bloom</b>. The node's title changes to Bloom.</li>
+        <li>Set its <b>Threshold</b> to <code>0</code>. Leave the other settings as they are.</li>
+        <li>Add a <b>Mix Color</b> node. Leave its blend mode on <b>Mix</b>. Set its <b>Factor</b> to <code>0.149</code>.</li>
+        <li>Wire the Bokeh Blur node's <b>Image</b> output to the Bloom node's <b>Image</b> input.</li>
+        <li>Wire the Bokeh Blur node's <b>Image</b> output to the Mix Color node's <b>A</b> input too.</li>
+        <li>Wire the Bloom node's <b>Glare</b> output to the Mix Color node's <b>B</b> input. Use the Glare output, not the Image output.</li>
+        <li>Wire the Mix Color node's <b>Result</b> to the input that the Bokeh Blur output fed before.</li>
+      </ol>`)}
+      ${shot('s12_bloom', 'The Glare node set to Bloom, Threshold 0. The Mix Color node mixes 0.149 of the blur into the image.')}
+      <p>The 3D view here can not blur, so it shows no bloom. Turn on Compare to see it in the Blender render.</p>
+      <h3>Vignette: steer the eye to the centre</h3>
       <p>A <b>vignette</b> darkens the edges of the frame. It is the oldest trick for pulling the viewer's attention toward the centre.
       HDRP computes it from each pixel's distance to the centre of the frame, separately for x and for y.
       Here uv is the pixel's position in the frame, from 0 to 1 on each axis, so |uv − 0.5| is its distance from the centre along that axis:</p>
@@ -52,11 +79,11 @@ export const step12 = {
       ${box('do', 'Do this', `<ol>
         <li>Choose File → Append. Pick <code>step12.blend</code>, open its NodeTree folder, and append the <code>HDRP Vignette</code> group.</li>
         <li>In the Compositor, add the group: press <kbd>Shift A</kbd> → <b>Group</b> → <b>HDRP Vignette</b>.</li>
-        <li>Wire the Bokeh Blur node's <b>Image</b> output to the group's <b>Image</b> input.</li>
-        <li>Wire the group's <b>Image</b> output to the input that the Bokeh Blur output fed before.</li>
+        <li>Wire the bloom's Mix Color node's <b>Result</b> output to the group's <b>Image</b> input.</li>
+        <li>Wire the group's <b>Image</b> output to the input that the Mix Color node fed before.</li>
         <li>Optional: select the group and press <kbd>Tab</kbd> to look inside. An <b>Image Coordinates</b> node there gives each pixel's uv (0 … 1) from its <b>Normalized</b> output. Press <kbd>Tab</kbd> again to leave.</li>
       </ol>`)}
-      ${shot('s12_vignette', 'The vignette group after depth of field.')}
+      ${shot('s12_vignette', 'The vignette group after the bloom.')}
     `),
     sec({ mode: 'toon', lv: 122, cam: 'shot', label: 'Colour adjustments: +0.3 EV, contrast −10, saturation +3', ref: 's12_grade' }, `
       <h2>12.3 The grade, done in the space Unity does it in</h2>
@@ -197,6 +224,7 @@ export const step12 = {
         <tr><td>How vivid?</td><td>saturation 1.94 skin / 1.46 sweater</td><td>9</td></tr>
         <tr><td>What about edges?</td><td>rim from 1 − N·V, only on the lit side</td><td>10</td></tr>
         <tr><td>Contact shadows?</td><td>AO as a red tint, not darkening</td><td>12</td></tr>
+        <tr><td>A soft glow?</td><td>bloom: 15 % of a wide blur mixed in, no light added</td><td>12</td></tr>
         <tr><td>Clean edges?</td><td>premultiplied compositing, Filter 1.5, shadow jitter, enough texels</td><td>9, 12</td></tr>
         <tr><td>The photograph?</td><td>long lens, faint fog, depth of field only far away, vignette, grade, ACES</td><td>11, 12</td></tr>
       </table>
