@@ -600,7 +600,7 @@ def ol_push():
     k.link(off.outputs[0], setp.inputs["Offset"])
     k.link(setp.outputs[0], go.inputs[0])
     go.location = (310, 450)
-    return {"Normal", "x Scale", "cm", "Offset", "Set Position", "Group Output"}
+    return {"Normal", "x Scale", "cm", "Offset", "Set Position"}
 
 
 def ol_flip():
@@ -614,7 +614,7 @@ def ol_flip():
     k.link(k.get("Group Input").outputs["Material"], sm.inputs["Material"])
     k.link(sm.outputs[0], go.inputs[0])
     go.location = OL["Group Output"]
-    return {"Set Position", "Flip Faces", "Set Material", "Group Output"}
+    return {"Set Position", "Flip Faces", "Set Material"}  # not Group Output: framing it zooms out to the whole tree
 
 
 def ol_normal():
