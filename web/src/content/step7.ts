@@ -148,6 +148,8 @@ export const step7 = {
         <li>Add a <b>Vector Math</b> node and set it to <b>Scale</b>.
           Wire the Normal node's <b>Normal</b> output to its <b>Vector</b> input, and the second Multiply's <b>Value</b> output to its <b>Scale</b> input.</li>
         <li>Wire the Scale node's <b>Vector</b> output to Set Position's <b>Offset</b> input.</li>
+        <li>In the Modifier tab, look at the modifier's <b>Width</b> and <b>Object Scale</b> fields. Set Width to 0.09 and Object Scale to 1.
+          The modifier keeps its own value for each input, and it can differ from the group's Default. If a field shows 0, the shell does not move.</li>
       </ol>`)}
       ${shot('s7_geo_push', 'Piece 2: Normal × (Width × Object Scale × 0.01) → Set Position · Offset.')}
       <p>The copy now sits a little outside the body, so it covers the body. That is expected. Piece 3 fixes it.</p>
@@ -170,6 +172,12 @@ export const step7 = {
       </ol>`)}
       ${shot('s7_geo_flip', 'Piece 3: Set Position → Flip Faces → Set Material → Group Output. Group Input · Material feeds Set Material.')}
       <p>The body shows again, with a thin black line around it. This is a working outline.</p>
+      ${box('warn', 'No line?', `<ol>
+        <li>Look at the modifier's fields. <b>Width</b> must be 0.09 and <b>Object Scale</b> 1. With either at 0, the shell sits exactly on the body.</li>
+        <li>Open the Outline material's settings. <b>Backface Culling → Camera</b> must be ticked (7.2). Without it, the shell's near side hides the body.</li>
+        <li>The modifier's <b>Material</b> field must be Outline.</li>
+        <li>Zoom in. At 0.9 mm, the line is thin when the whole body fills the view.</li>
+      </ol>`)}
       ${box('why', 'Why flip the faces, if we want the far side drawn?', `
         <p>Backface culling skips faces whose <i>back</i> is toward you. We want to skip the near side of the shell, but its <i>front</i> is toward you.
         So we swap front and back on the shell. After the flip, the near side shows you its back, so it is skipped.
