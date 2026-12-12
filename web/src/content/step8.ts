@@ -24,16 +24,37 @@ export const step8 = {
       ${box('do', 'Do this', `<ol>
         <li>Delete both suns.</li>
         <li>Add three <b>Spot</b> lights. Name them <code>Spot Light (1)</code>, <code>(2)</code> and <code>(3)</code>.</li>
-        <li>For each one, copy its Location and Rotation from <code>step8.blend</code> (Object properties → Transform).</li>
+        <li>Set each one's Location and Rotation (Object properties → Transform) from the table below.
+          The values are the Unity lamps, turned into Blender axes. They fit a model about 1.6 m tall, standing at the origin.</li>
         <li>In each one's Light properties, set Spot Size to 90.5°, Blend to 0 and Radius to 0.025 m.
           Set Power to any value above 0.
           Turn on <b>Custom Distance</b> and set it to 10 m (HDRP's range).
           (90.5° is HDRP's full cone, so Blender's own cutoff lands exactly where HDRP's cone reaches 0.
           Power only has to be above zero, because our nodes compute the brightness.)</li>
-        <li>On each lamp, open Object properties → <b>Custom Properties</b> and click <b>New</b>.
-          Add the six values shown: <code>hd_color</code>, <code>fwd</code>, <code>angle_scale</code>,
-          <code>angle_offset</code>, <code>range_scale</code> and <code>channel</code>.</li>
-      </ol>`)}
+        <li>On each lamp, add six custom properties in Object properties → <b>Custom Properties</b>
+          (not in Light properties). Do these steps once for each property:
+          <ol type="a">
+            <li>Click <b>New</b>. A property named <code>prop</code> with the value 1.000 appears.</li>
+            <li>Click the gear icon on its right. The Edit Property dialog opens.</li>
+            <li>Set <b>Property Name</b>. For <code>hd_color</code>, <code>fwd</code> and <code>channel</code>,
+              also set <b>Type</b> to <b>Float Array</b> and <b>Array Length</b> to 3. Click <b>OK</b>.</li>
+            <li>Type the values from the table into the fields in the panel.
+              The dialog does not set them: Default Value is only the reset value.</li>
+          </ol></li>
+      </ol>
+      <table>
+        <tr><th></th><th>Spot Light (1)</th><th>Spot Light (2)</th><th>Spot Light (3)</th></tr>
+        <tr><td>Location</td><td>0.357, 0.340, 1.030</td><td>−1.334, 0.131, 1.484</td><td>−0.225, −0.407, 1.050</td></tr>
+        <tr><td>Rotation</td><td>60.8°, 0°, 158.6°</td><td>62.4°, 0°, −93.5°</td><td>72.4°, 0°, −47.6°</td></tr>
+        <tr><td><code>hd_color</code></td><td>3.170, 5.609, 7.671</td><td>16.284, 7.932, 26.499</td><td>7.684, 7.313, 7.671</td></tr>
+        <tr><td><code>fwd</code></td><td>−0.318, −0.813, −0.488</td><td>0.885, −0.055, −0.463</td><td>0.704, 0.642, −0.302</td></tr>
+        <tr><td><code>channel</code></td><td>0, 1, 0</td><td>1, 0, 0</td><td>0, 0, 1</td></tr>
+        <tr><td><code>angle_scale</code></td><td colspan="3">3.600 on all three</td></tr>
+        <tr><td><code>angle_offset</code></td><td colspan="3">−2.535 on all three</td></tr>
+        <tr><td><code>range_scale</code></td><td colspan="3">0.010 on all three</td></tr>
+      </table>
+      <p>The typed <code>fwd</code> is correct only for the rotation in the table.
+      If you rotate a lamp later, add the drivers described below, or append the lamps from <code>step8.blend</code>.</p>`)}
       ${shot('s8_lights', 'Spot Light (2)\'s custom properties. fwd is purple because a driver keeps it equal to the lamp\'s pointing direction.', 'narrow')}
       <p>A node can read these values. Set an <b>Attribute</b> node's type to <b>Light</b>.
       It then returns the named property of <i>the lamp currently being processed</i>.
