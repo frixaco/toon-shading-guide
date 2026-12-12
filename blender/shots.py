@@ -1,7 +1,7 @@
 """Capture Blender UI screenshots for the guide. Needs a real window (not -b):
 
-  blender --factory-startup --enable-event-simulate --window-geometry 0 0 1700 1050 --python shots.py
-GUIDE_SHOTS="4,5" limits the steps (default: all). Writes web/public/shots/*.png, then quits.
+  blender --factory-startup --enable-event-simulate --window-geometry 0 0 2400 1340 --python shots.py
+GUIDE_SHOTS="4,5" limits the steps (default: all). Writes web/public/shots/<sub-step key>.png, then quits.
 Each sub-step's Sub.shot says what to capture right after it ran (see guide_lib.Sub).
 """
 import bpy, os, sys
@@ -12,7 +12,6 @@ OUT = os.path.join(G.PUB, "shots")
 os.makedirs(OUT, exist_ok=True)
 ONLY = os.environ.get("GUIDE_SHOTS")
 CM_HEADER_FROM_TOP = int(os.environ.get("GUIDE_CM_Y", "535"))
-NO_VIEWPORT = os.environ.get("GUIDE_NO_VIEWPORT") == "1"
 
 
 def win():
@@ -48,16 +47,15 @@ def click(x, y):
     ev("LEFTMOUSE", "RELEASE", x, y)
 
 
-def editor(a, ui_type, tree, group_node=None):
-    """Show `tree` in area a (pinned), optionally entered into group_node's group."""
-    a.ui_type = ui_type
+def editor(a, tree, shader_type="OBJECT"):
+    """Show `tree` in area a's Shader Editor, pinned. shader_type: OBJECT (a material) or WORLD."""
+    a.ui_type = "ShaderNodeTree"
     sp = a.spaces.active
+    sp.shader_type = shader_type
     sp.show_region_ui = False
     sp.show_region_toolbar = False
     sp.pin = True
     sp.node_tree = tree
-    if group_node is not None:
-        sp.path.append(group_node.node_tree, node=group_node)
     return sp
 
 
@@ -94,7 +92,7 @@ def props(ctx, search):
 
 
 def target_mat(sub):
-    return {"mats": "Skin", "skin": "Skin", "sweater": "Sweater", "floor": "Floor"}.get(sub.on)
+    return {"mats": "Skin", "skin": "Skin", "sweater": "Sweater"}.get(sub.on)
 
 
 def gen():
@@ -110,11 +108,11 @@ def gen():
     ev("MOUSEMOVE", "NOTHING", x0 - 160, ym)
     ev("LEFTMOUSE", "RELEASE", x0 - 160, ym)
     yield 0.6
-    steps = [int(s) for s in ONLY.split(",")] if ONLY else list(range(1, G.LAST + 1))
+    steps = [int(s) for s in ONLY.split(",")] if ONLY else list(range(0, G.LAST + 1))
     for n in steps:
         big.ui_type = "VIEW_3D"  # a node editor left open on a deleted tree can crash Blender during the rebuild
         yield 0.2
-        G.build_to(n - 1) if n > 1 else G.base_scene()
+        G.build_to(n - 1)
         yield 0.3
         for sub, touched in G.iter_step(n):
             spec = sub.shot
@@ -128,8 +126,10 @@ def gen():
                 if obj:
                     activate(obj)
                     yield 0.4
-                # searching for a panel's title opens that panel
-                a = props(ctx, "Custom Properties" if how == "CUSTOM" else search)
+                # searching for a property opens the panel it is in, a redraw or two later
+                a = props(ctx, search)
+                yield 0.6
+                redraw()
                 yield 0.6
                 if how == "CM":
                     click(a.x + 120, a.y + a.height - CM_HEADER_FROM_TOP)
@@ -149,41 +149,18 @@ def gen():
                 user.active_material_index = list(user.data.materials).index(mat)
                 yield 0.2
                 tree = mat.node_tree
-                editor(big, "ShaderNodeTree", tree)
-            elif kind == "group":
-                tree = bpy.data.materials[spec[2]].node_tree
-                gnode = next((nd for nd in tree.nodes if nd.bl_idname == "ShaderNodeGroup" and nd.node_tree.name == spec[1]), None)
-                if gnode is None:  # the group exists but no material uses it yet: show it through a temporary node
-                    gnode = tree.nodes.new("ShaderNodeGroup")
-                    gnode.name = "_shot_tmp"
-                    gnode.node_tree = bpy.data.node_groups[spec[1]]
-                editor(big, "ShaderNodeTree", tree, gnode)
-                tree, touched = gnode.node_tree, set()
-            elif kind == "comp":
-                tree = bpy.context.scene.compositing_node_group
-                editor(big, "CompositorNodeTree", tree)
-            elif kind == "cgroup":
-                ct = bpy.context.scene.compositing_node_group
-                gnode = ct.nodes[spec[1]]
-                editor(big, "CompositorNodeTree", ct, gnode)
-                tree, touched = gnode.node_tree, set()
-            elif kind == "geo":
-                ob = bpy.data.objects[spec[1]]
-                bpy.context.view_layer.objects.active = ob
-                ob.modifiers.active = ob.modifiers[0]
-                tree = ob.modifiers[0].node_group
-                sp = editor(big, "GeometryNodeTree", tree)
-                if len(spec) > 2 and spec[2] == "sidebar":  # opens on the Group tab, with the group's sockets
-                    sp.show_region_ui = True
+                editor(big, tree)
+            else:  # world
+                tree = bpy.context.scene.world.node_tree
+                editor(big, tree, "WORLD")
             select(tree, touched)
             yield 0.3
             redraw()  # new nodes have no size until they are drawn once; framing needs it
-            fit = bool(touched) and kind in ("nodes", "comp", "geo")
-            frame(big, fit)
+            frame(big, bool(touched))
             yield 0.5
             redraw()
-            frame(big, fit)  # again, once every new node has been drawn and has its real size
-            yield 2.5 if kind == "comp" else 0.8  # the compositor re-runs first (bloom is slow), then the editor redraws
+            frame(big, bool(touched))  # again, once every new node has been drawn and has its real size
+            yield 0.8
             shoot(big, sub.key)
             select(tree, set())
             big.spaces.active.pin = False
@@ -192,26 +169,7 @@ def gen():
                 me = tmp.data
                 bpy.data.objects.remove(tmp)
                 bpy.data.meshes.remove(me)
-            for m in bpy.data.materials:
-                if m.node_tree and "_shot_tmp" in m.node_tree.nodes:
-                    big.spaces.active.path.pop()
-                    m.node_tree.nodes.remove(m.node_tree.nodes["_shot_tmp"])
-        if NO_VIEWPORT:
-            continue
-        # what Blender's viewport should look like at the end of the step
-        big.ui_type = "VIEW_3D"
-        sp = big.spaces.active
-        sp.shading.type = "RENDERED"
-        sp.shading.use_compositor = "ALWAYS" if bpy.context.scene.render.use_compositing else "DISABLED"
-        sp.overlay.show_overlays = True
-        sp.region_3d.view_perspective = "CAMERA"
-        with bpy.context.temp_override(window=win(), area=big, region=main_region(big)):
-            bpy.ops.view3d.view_center_camera()
-        yield 14.0
-        shoot(big, f"s{n}_viewport")
-        sp.shading.type = "SOLID"
     bpy.ops.wm.quit_blender()
-
 
 g = gen()
 

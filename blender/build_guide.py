@@ -1,127 +1,140 @@
 """Build the guide's Blender files, web assets and reference renders.
 
   blender -b --factory-startup --python build_guide.py
-Writes web/public/blend/stepN.blend, web/public/assets/*, web/public/ref/*.png, web/src/generated/scene.json.
-GUIDE_ONLY_REF=1 skips assets and .blend files; GUIDE_STEPS="4,5" limits which steps are rebuilt.
+Writes web/public/blend/stepN.blend, web/public/assets/character.glb, web/public/ref/*.png,
+web/public/goal/blender_final.png and web/src/generated/scene.json.
+GUIDE_ONLY_REF=1 skips assets and .blend files; GUIDE_STEPS="2,3" limits which steps are rebuilt.
 """
-import bpy, json, math, os, shutil, sys
+import bpy, json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guide_lib as G
 
 BLEND = os.path.join(G.PUB, "blend")
 ASSETS = os.path.join(G.PUB, "assets")
 REF = os.path.join(G.PUB, "ref")
+GOAL = os.path.join(G.PUB, "goal")
 GEN = os.path.join(G.WEB, "src", "generated")
-for d in (BLEND, ASSETS, REF, GEN):
+for d in (BLEND, ASSETS, REF, GOAL, GEN):
     os.makedirs(d, exist_ok=True)
 ONLY_REF = os.environ.get("GUIDE_ONLY_REF") == "1"
 ONLY = [int(s) for s in os.environ["GUIDE_STEPS"].split(",")] if os.environ.get("GUIDE_STEPS") else None
 
-
-def save_png(im, path, size=None):
-    _ = im.size[0]  # touching size loads the pixels; save() fails on an unloaded image
-    if size:
-        im.scale(*size)
-    im.filepath_raw = path
-    im.file_format = "PNG"
-    im.save()
-
-
-# ---------------------------------------------------------------- web assets (mesh + textures)
+# ---------------------------------------------------------------- web asset: the welded, posed mesh
 if not ONLY_REF:
     G.base_scene()
-    me = bpy.data.objects["Sweater"].data  # glTF exports custom attributes only when they start with "_"
-    for nm in ("uT", "uB"):
-        src = me.attributes[nm]
-        vals = [0.0] * (len(src.data) * 3)
-        src.data.foreach_get("vector", vals)
-        me.attributes.new("_" + nm, "FLOAT_VECTOR", "POINT").data.foreach_set("vector", vals)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLEND, "start.blend"))  # what step 0 starts from
     bpy.ops.object.select_all(action="DESELECT")
-    for nm in ("Body", "Sweater", "Floor"):
+    for nm in ("Body", "Sweater"):
         bpy.data.objects[nm].select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(ASSETS, "character.glb"), export_format="GLB",
                               use_selection=True, export_materials="NONE", export_normals=True,
-                              export_texcoords=True, export_tangents=False, export_yup=True, export_morph=False,
-                              export_cameras=False, export_lights=False, export_attributes=True)
-    save_png(bpy.data.images.load(os.path.join(G.TEX, "body_Color.png")), os.path.join(ASSETS, "body_color.png"), (2048, 2048))
-    shutil.copy(os.path.join(G.TEX, "Sweater_Color.jpg"), os.path.join(ASSETS, "sweater_color.jpg"))
-    shutil.copy(os.path.join(G.TEX, "Sweater_Normal.jpg"), os.path.join(ASSETS, "sweater_normal.jpg"))
-    save_png(bpy.data.images.load(os.path.join(G.TEX, "spheremapSkin.psd")), os.path.join(ASSETS, "matcap.png"))
-    save_png(bpy.data.images.load(os.path.join(G.TEX, "out_line_mask.png")), os.path.join(ASSETS, "outline_mask.png"), (1024, 1024))
+                              export_texcoords=False, export_tangents=False, export_yup=True, export_morph=False,
+                              export_cameras=False, export_lights=False, export_attributes=False)
 
 # ---------------------------------------------------------------- step files + reference renders
-# (render name, show pink sun). Keys are sub-step keys (render right after it) or "end".
+# Keys are sub-step keys (render right after it) or "end". Each entry: (render name, camera, key rotation).
+TURNED = (83.0, 0.0, 32.0)  # step 6: the Key swung round to the model's other side
 REFS = {
-    0: {"end": [("s0_dark", False)]},
-    1: {"end": [("s1_sun", False)]},
-    2: {"end": [("s2_toon", False), ("s2_two", True)]},
-    3: {"end": [("s3_toon", False), ("s3_two", True)]},
-    4: {"end": [("s4_toon", False), ("s4_two", True)]},
-    5: {"end": [("s5_toon", False), ("s5_two", True)]},
-    6: {"end": [("s6_toon", False), ("s6_two", True)]},
-    7: {"end": [("s7_toon", False), ("s7_two", True)]},
-    8: {"s8_falloff": [("s8_hot", False)], "end": [("s8_sum", False)]},
-    9: {"s9_cap": [("s9_cap", False)], "s9_mask": [("s9_max", False)], "end": [("s9_sat", False)]},
-    10: {"end": [("s10_rim", False)]},
-    11: {"s11_camera": [("s11_cam", False)], "s11_fog": [("s11_fog", False)], "end": [("s11_dof", False)]},
-    12: {"s12_ao": [("s12_ao", False)], "s12_vignette": [("s12_vignette", False)], "s12_grade": [("s12_grade", False)], "end": [("s12_final", False)]},
-    13: {"end": [("s13_collar", False)]},
-    14: {"end": [("s14_day", False)]},
+    0: {"end": [("s0_flat", None, None)]},
+    1: {"s1_measure": [("s1_world_light", None, None)], "s1_sun": [("s1_sun", None, None)],
+        "s1_world": [("s1_black", None, None)], "end": [("s1_pi", None, None)]},
+    2: {"s2_hard": [("s2_hard", None, None)], "s2_colors": [("s2_colors", None, None)],
+        "s2_soft": [("s2_soft", None, None)], "end": [("s2_band", None, None)]},
+    3: {"s3_second": [("s3_merged", None, None)], "s3_channels": [("s3_key", None, None)],
+        "s3_edge": [("s3_edge", None, None)], "end": [("s3_layers", None, None)]},
+    4: {"s4_matoffset": [("s4_shell", None, None)], "end": [("s4_outline", None, None)]},
+    5: {"end": [("s5_rim", None, None)]},
+    6: {"end": [("s6_view2", "Camera 2", None), ("s6_turned", None, TURNED)]},
 }
 
 
-def render(name, pink):
+def render(name, cam=None, key_rot=None, path=None):
     sc = bpy.context.scene
-    p = bpy.data.objects.get("Pink Sun")
-    if p:
-        p.hide_render = not pink
+    old_cam, key = sc.camera, bpy.data.objects.get("Key")
+    old_rot = tuple(key.rotation_euler) if key else None
+    if cam:
+        sc.camera = bpy.data.objects[cam]
+    if key_rot:
+        key.rotation_euler = [math.radians(a) for a in key_rot]
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGB"
-    sc.render.filepath = os.path.join(REF, name + ".png")
+    sc.render.filepath = path or os.path.join(REF, name + ".png")
     bpy.ops.render.render(write_still=True)
     print("## ref", name)
-    if p:
-        p.hide_render = True
+    sc.camera = old_cam
+    if key_rot:
+        key.rotation_euler = old_rot
+
+
+def outline_cases():
+    """Step 4's proofs, close up: one setting undone, in the state where the reader tries it.
+    4.1 (culling not yet ticked): Flip off, Material Offset 0. 4.2: as built, and Shadow culling off."""
+    sc = bpy.context.scene
+    cam = G.make_shot_camera()
+    old_res = sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage
+    sc.render.resolution_x, sc.render.resolution_y = G.SHOT["res"]
+    sc.render.resolution_percentage = 50
+    mods = [bpy.data.objects[n].modifiers["Solidify"] for n in ("Body", "Sweater")]
+    ol = bpy.data.materials["Outline"]
+    for name, things, attr, undone, culled in (("s4_noflip", mods, "use_flip_normals", False, False),
+                                               ("s4_nooffset", mods, "material_offset", 0, False),
+                                               ("s4_ok", [], None, None, True),
+                                               ("s4_noshadow", [ol], "use_backface_culling_shadow", False, True)):
+        ol.use_backface_culling = ol.use_backface_culling_shadow = culled
+        old = [getattr(t, attr) for t in things]
+        for t in things:
+            setattr(t, attr, undone)
+        render(name, cam=cam.name)
+        for t, v in zip(things, old):
+            setattr(t, attr, v)
+    ol.use_backface_culling = ol.use_backface_culling_shadow = True
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = old_res
+    bpy.data.objects.remove(cam)
 
 
 steps = ONLY or list(range(0, G.LAST + 1))
 for step in steps:
-    G.build_to(step - 1) if step > 0 else G.base_scene()
-    if step > 0:
-        for sub, _ in G.iter_step(step):
-            for nm, pink in REFS[step].get(sub.key, []):
-                render(nm, pink)
+    G.build_to(step - 1)
+    for sub, _ in G.iter_step(step):
+        for args in REFS[step].get(sub.key, []):
+            render(*args)
     if not ONLY_REF:
-        bpy.context.view_layer.update()  # evaluate drivers (lamp fwd) before they are saved
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLEND, f"step{step}.blend"))
         print("## saved step", step)
-    for nm, pink in REFS[step]["end"]:
-        render(nm, pink)
+    for args in REFS[step]["end"]:
+        render(*args)
+    if step == 4:
+        outline_cases()
+    if step == G.LAST:  # the finished look through the Unity camera, next to Unity's own picture in step 0
+        sc = bpy.context.scene
+        cam = G.make_shot_camera()
+        sc.eevee.taa_render_samples = 64
+        res = sc.render.resolution_x, sc.render.resolution_y
+        sc.render.resolution_x, sc.render.resolution_y = G.SHOT["res"]
+        render("blender_final", cam=cam.name, path=os.path.join(GOAL, "blender_final.png"))
+        sc.render.resolution_x, sc.render.resolution_y = res
 for f in os.listdir(BLEND):
     if f.endswith(".blend1"):
         os.remove(os.path.join(BLEND, f))
 
 # ---------------------------------------------------------------- shared numbers for the website
 T = G.to_three
-cam = dict(pos=T(G.CAM["pos"]), target=T(G.CAM["target"]), fovY=G.CAM["fov_y"], width=G.RES[0], height=G.RES[1])
-sf, su = G.SHOT["fwd"], G.SHOT["up"]
-shot = dict(pos=T(G.SHOT["pos"]), target=T(G.SHOT["pos"] + sf * 1.9), up=T(su), fovY=G.SHOT["fov_y"],
-            width=G.SHOT["res"][0], height=G.SHOT["res"][1])
+
+
+def cam(c):
+    return dict(pos=T(c["pos"]), target=T(c["target"]), fovY=c["fov_y"], width=G.RES[0], height=G.RES[1])
+
+
+S = G.SHOT
 data = dict(
-    camera=cam, shot=shot,
-    lights=[dict(name=c["name"], dir=T(c["L"]), color=list(c["color"]), strength=c["strength"]) for c in (G.SUN1, G.SUN2)],
-    spots=[dict(name=s["name"], pos=T(s["pos"]), fwd=T(s["fwd"]), hd=list(s["hd"]), outer=s["outer"],
-                angleScale=s["angle_scale"], angleOffset=s["angle_offset"], rangeScale=s["range_scale"]) for s in G.SPOTS],
-    shadowGrey=G.SHADOW_GREY, floorGrey=G.FLOOR_GREY, floorEmit=list(G.FLOOR_EMIT),
-    rampS2=G.RAMP_S2, rampS3=G.RAMP_S3, celLo=G.CEL_LO, celHi=G.CEL_HI, selfShadow=G.SELF_SHADOW,
-    lightIntensity=G.LIGHT_INTENSITY, colorPower=G.COLOR_POWER, litCap=G.LIT_CAP, matcapInt=G.MATCAP_INT,
-    outlineWidth=G.OUTLINE_WIDTH, sat=G.SAT, rim=G.RIM, ssaoColor=list(G.SSAO_COLOR), fog=G.FOG,
-    shotCamPos=T(G.SHOT["pos"]), grade=G.GRADE, sunAngleDeg=0.5,
-    mS2AP0=G.M_S2AP0, mAP0AP1=G.M_AP0AP1, mAP1S=G.M_AP1S, ap1Luma=list(G.AP1_LUMA),
-    collar=dict(pos=T(G.COLLAR["loc"]), scale=[abs(c) for c in T(G.COLLAR["scale"])], edge=G.COLLAR["edge"]),
-    day=dict(hd=[list(G.DAY["hd"][s["name"]]) for s in G.SPOTS], lightIntensity=G.DAY["light_intensity"],
-             selfShadow=G.DAY["self_shadow"], satSkin=G.DAY["sat_skin"], floorGrey=G.DAY["floor_grey"],
-             floorEmit=list(G.DAY["floor_emit"])),
+    camera=cam(G.CAM), camera2=cam(G.CAM2),
+    shot=dict(pos=T(S["pos"]), target=T(S["pos"] + S["fwd"] * 1.6), up=T(S["up"]), fovY=S["fov_y"],
+              width=S["res"][0], height=S["res"][1]),
+    background=G.BACKGROUND, worldDefault=0.05,
+    lamps=[dict(name=l["name"], channel=list(l["channel"]), rot=list(l["rot"]), dir=T(G.lamp_dir(l["rot"])))
+           for l in G.LAMPS],
+    mats=G.MATS, outline=G.OUTLINE,
+    turnedKey=dict(rot=list(TURNED), dir=T(G.lamp_dir(TURNED))),
 )
 json.dump(data, open(os.path.join(GEN, "scene.json"), "w"), indent=1)
 print("## wrote scene.json")
