@@ -245,7 +245,7 @@ export class Viewer {
   }
 
   private async load() {
-    const gltf = await new GLTFLoader().loadAsync('/assets/character.glb');
+    const gltf = await new GLTFLoader().loadAsync('assets/character.glb');
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
     const box = new THREE.Box3();
@@ -493,7 +493,7 @@ export class Viewer {
     ref.classList.toggle('hidden', !this.compare);
     this.ui.wipeLine.classList.toggle('hidden', !this.compare);
     if (this.compare && s.ref) {
-      const src = `/ref/${s.ref}.png`;
+      const src = `${s.cam === 'shot' ? 'goal' : 'ref'}/${s.ref}.png`;
       if (!ref.src.endsWith(src)) ref.src = src;
       ref.style.clipPath = `inset(0 ${100 - this.wipe}% 0 0)`;
       this.ui.wipeLine.style.left = `${this.wipe}%`;

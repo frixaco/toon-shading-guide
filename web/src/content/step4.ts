@@ -1,9 +1,9 @@
-import { sec, shot, img, box, widget } from './kit';
+import { sec, shot, img, box, widget, toonRain } from './kit';
 
 export const step4 = {
   title: 'The outline',
   html: [
-    sec({ at: 'outline', shell: true, label: 'The shell before culling: its near side covers the whole model', ref: 's4_shell' }, `
+    sec({ at: 'outline', shell: true, label: 'Before culling: the shell makes a dark silhouette', ref: 's4_shell' }, `
       <h2>4.1 Wrap the body in a dark shell</h2>
       <p>The line comes from a <b>shell</b>: a copy of the surface 1.5 mm outside the body, painted one dark colour.
       In this section you make the shell. In 4.2 you cut the line out of it.</p>
@@ -30,7 +30,7 @@ export const step4 = {
         ${shot('s4_flip', 'Normals: Flip ticked.')}
         ${shot('s4_matoffset', 'Materials: Material Offset 1.')}
       </div>
-      <p><b>Result:</b> the shell covers the body and clothes. You see a dark silhouette.</p>
+      <p><b>Result:</b> you see a dark silhouette.${toonRain ? ' In the Blender render, the top of the neck and thin parts of the bow stay bright.' : ''}</p>
       ${box('why', 'What the three settings do', `
         <ul>
           <li><b>Solidify</b> gives the surface a thickness. It makes a second layer of faces 1.5 mm away and joins the two layers.</li>
@@ -40,8 +40,8 @@ export const step4 = {
         <p>Blender draws both sides of a face unless you tell it not to. So the camera sees the near side of the shell, and the body is hidden.</p>`)}
       <p>Undo one of the two settings and the shell stops covering the body. Blender renders, close up:</p>
       <div class="pair">
-        ${img('/ref/s4_noflip.png', 'Flip off: the Outline layer sits underneath the skin and sweater.')}
-        ${img('/ref/s4_nooffset.png', 'Material Offset 0: the shell uses the original skin and sweater colours.')}
+        ${img('ref/s4_noflip.png', 'Flip off: the Outline layer sits underneath the skin and sweater.')}
+        ${img('ref/s4_nooffset.png', 'Material Offset 0: the shell uses the original skin and sweater colours.')}
       </div>
       ${box('num', 'The fixed numbers', `
         <ul>
@@ -71,8 +71,8 @@ export const step4 = {
       <p><b>Shadow</b> does the same when Blender works out what blocks the sun. Untick it and the shell blocks the sun
       from the skin 1.5 mm under it:</p>
       <div class="pair">
-        ${img('/ref/s4_ok.png', 'Camera and Shadow ticked: thin dark lines on every edge.')}
-        ${img('/ref/s4_noshadow.png', 'Shadow unticked: the shell shades the skin under it, and the light breaks into speckles.')}
+        ${img('ref/s4_ok.png', 'Camera and Shadow ticked: thin dark lines on every edge.')}
+        ${img('ref/s4_noshadow.png', 'Shadow unticked: the shell shades the skin under it, and the light breaks into speckles.')}
       </div>
       ${box('num', 'Your number: the line width', `
         <p><b>Thickness 0.0015 m</b> (1.5 mm) is the width of the line: my choice. Drag <i>Thickness</i> under the 3D view.

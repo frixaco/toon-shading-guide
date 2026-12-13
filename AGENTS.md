@@ -32,7 +32,7 @@ Live: https://toon-guide-production.up.railway.app
 These are read from the parent folder `C:\Users\frixa\stuff\unity-sr\` and are not committed:
 
 - `blender/practice/blender/export/`: the original practice mannequin made by `blender/practice/loom.py`, plus `lights_final.json` and `scene.json` for the camera. The same inputs are on the Mac under `~/stuff/3d/unity-sr/`.
-- `ToonRain/`: the Unity project the look is inspired by.
+- `blender/export/`: the original mesh, pose and camera from the `ToonRain/` Unity project. The private guide at `/toonrain/` uses these inputs.
 
 `web/public/goal/unity_final.png` is a Unity screenshot. No script makes it, so keep it.
 
@@ -46,6 +46,7 @@ The shell is PowerShell. Python exists only inside Blender:
 
 - Build `.blend` files, assets and refs (about a minute):
   `& $B -b --factory-startup --python-exit-code 1 --python blender\build_guide.py`
+  - Run once with `GUIDE_TOONRAIN` unset for practice and once with `$env:GUIDE_TOONRAIN="1"` for `../blender/guide-private/`. Clear the variable before taking shared screenshots.
   - `GUIDE_STEPS="4,5"` limits the steps.
   - `GUIDE_ONLY_REF=1` renders refs only.
 - Screenshots need a real window, not `-b`:
@@ -91,15 +92,9 @@ The shell is PowerShell. Python exists only inside Blender:
 Two Railway services in the `main` project (workspace `personal`):
 
 - **`toon-guide`** serves the site. Railway builds it from GitHub (`main`, root `Dockerfile`) on every push, so pushing deploys code and text changes.
-  - `web/Caddyfile` serves the built app.
-  - Any path that isn't a built file is forwarded to `toon-guide-assets.railway.internal:8080`.
-- **`toon-guide-assets`** serves `web/public/` (model, renders, screenshots, `.blend` files), which is not in Git.
-  - It uses `web/Dockerfile.assets`, selected by the service variable `RAILWAY_DOCKERFILE_PATH`, with `PORT=8080`.
-  - Redeploy it from this machine, from `web/`, only after `build_guide.py` or `shots.py` changed something:
+  - `web/Caddyfile` requires `TOONRAIN_HASH` (a Caddy bcrypt hash) for `/toonrain/`. Use relative URLs for model-specific files. Only shared screenshots, the Unity image and the app bundle use root-relative paths.
+- **`toon-guide-assets`** serves practice files on port 8080 and ToonRain files on 8081. Keep both ports internal. The service uses `web/Dockerfile.assets` via `RAILWAY_DOCKERFILE_PATH`.
+  - Run `web\deploy-assets.ps1` from the repo after either set of generated files changes. It stages both sets for one Railway upload.
+  - Check that `/toonrain/assets/character.glb` returns 401 without sign-in and matches `../blender/guide-private/assets/character.glb` after sign-in. `/assets/character.glb` must still match the practice mesh.
 
-```powershell
-railway link -w personal -p main   # once per machine
-railway up --no-gitignore --service toon-guide-assets --ci
-```
-
-`.railwayignore` keeps `node_modules` and `dist` out of that upload. Pushing is a deploy, so push only when asked.
+Pushing is a deploy, so push only when asked.

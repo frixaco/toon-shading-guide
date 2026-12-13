@@ -3,6 +3,7 @@
   blender -b --factory-startup --python build_guide.py
 Writes web/public/blend/stepN.blend, web/public/assets/character.glb, web/public/ref/*.png,
 web/public/goal/blender_final.png and web/src/generated/scene.json.
+GUIDE_TOONRAIN=1 builds from the Unity export into ../blender/guide-private instead of web/public.
 GUIDE_ONLY_REF=1 skips assets and .blend files; GUIDE_STEPS="2,3" limits which steps are rebuilt.
 """
 import bpy, json, math, os, sys

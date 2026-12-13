@@ -1,17 +1,19 @@
-import { sec, shot, img, box, s } from './kit';
+import { sec, shot, img, box, s, toonRain } from './kit';
 
 export const step0 = {
   title: 'Paint first',
   html: [
-    sec({ at: 'rim', cam: 'shot', label: 'Where you end up (step 5), through the Unity camera' }, `
+    sec({ at: 'rim', cam: 'shot', label: 'The finished shader through the Unity camera', ref: 'blender_final' }, `
       <h2>What you will build</h2>
-      <p>SakuraRabbit's <i>ToonRain</i> is a Unity scene with a painted, anime look.
-      Compare the Unity picture with the Blender render of our practice mannequin. Look at the colours and edges, even where the clothes differ.</p>
+      ${toonRain ? `<p>Both images use the same model, pose and camera from SakuraRabbit's <i>ToonRain</i>.
+      Look at the shoulder on the right. Unity blends the light into shadow. In Blender, you will draw that boundary with a red band.</p>`
+      : `<p>Compare SakuraRabbit's <i>ToonRain</i> with the practice mannequin. Look at the colours and edges, even where the clothes differ.
+      <a href="/toonrain/">Open the original model</a> (sign-in required).</p>`}
       <div class="pair">
-        ${img('/goal/unity_final.png', 'ToonRain in Unity: the inspiration.')}
-        ${img('/goal/blender_final.png', 'The shader on the practice mannequin in Blender.')}
+        ${img('/goal/unity_final.png', 'Unity: the original ToonRain scene.')}
+        ${img('goal/blender_final.png', toonRain ? 'Blender: the same model with your toon shader.' : 'Blender: the shader on the practice mannequin.')}
       </div>
-      <p>Five choices give the mannequin a similar look. Use them as a starting point for your own palette:</p>
+      <p>Start with these five choices. Then try your own palette:</p>
       <ol>
         <li>Lit skin is a warm peach. Skin in shadow is plum: a different colour, not a darker peach.</li>
         <li>A thin red glow sits where light turns into shadow.</li>
@@ -29,7 +31,7 @@ export const step0 = {
         <li><i>Compare with Blender render</i> lays the real Blender render over the view. Drag the slider to wipe between them.
           Compare puts every slider back to the guide's value first.</li>
         <li>Each step has a finished <code>.blend</code> at the top of the page. Step 0 starts from
-          <a href="/blend/start.blend" download>start.blend</a>: the model, a camera and nothing else.</li>
+          <a href="blend/start.blend" download>start.blend</a>: the model, a camera and nothing else.</li>
         <li>Click a screenshot to see it full size.</li>
       </ul>
     `),

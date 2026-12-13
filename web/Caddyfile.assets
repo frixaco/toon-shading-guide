@@ -1,0 +1,14 @@
+{
+	admin off
+}
+
+:8080 {
+	root * /srv/practice
+	file_server
+}
+
+# Only the authenticated handler in the web service proxies to this port.
+:8081 {
+	root * /srv/toonrain
+	file_server
+}

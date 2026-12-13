@@ -15,10 +15,14 @@ from mathutils import Vector, Euler, Matrix
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUIDE = os.path.dirname(HERE)
 SR = os.path.dirname(GUIDE)
-# The public GLB and Blender downloads must never contain the paid ToonRain mesh.
-EXP = os.path.join(SR, "blender", "practice", "blender", "export")
 WEB = os.path.join(GUIDE, "web")
-PUB = os.path.join(WEB, "public")
+# Keep the mesh source and its destination paired. Vite copies web/public into every public build.
+if os.environ.get("GUIDE_TOONRAIN") == "1":
+    EXP = os.path.join(SR, "blender", "export")
+    PUB = os.path.join(SR, "blender", "guide-private")
+else:
+    EXP = os.path.join(SR, "blender", "practice", "blender", "export")
+    PUB = os.path.join(WEB, "public")
 
 RES = (960, 1080)
 # Thighs up (the model is 1.19 m tall, without a head), from the front right: the side the Unity camera looks from.
@@ -99,7 +103,7 @@ def reset():
 
 
 def build_mesh(fname, objname):
-    """Weld the practice mesh so the outline shell (step 4) has no gaps."""
+    """Weld the mesh so the outline shell (step 4) has no gaps."""
     import bmesh
     d = json.load(open(os.path.join(EXP, fname)))
     pos, tris = d["pos"], d["tris"]

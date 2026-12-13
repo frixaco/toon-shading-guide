@@ -17,7 +17,7 @@ function show(i: number) {
   const prev = i > 0 ? `<a href="#/${i - 1}">← Step ${i - 1}: ${STEPS[i - 1].title}</a>` : '<span></span>';
   const next = i < STEPS.length - 1 ? `<a href="#/${i + 1}">Step ${i + 1}: ${STEPS[i + 1].title} →</a>` : '<span></span>';
   content.innerHTML = `<header><div class="kicker">Step ${i}</div><h1>${step.title}</h1>
-    <p class="dl">Finished file for this step: <a href="/blend/step${i}.blend" download>step${i}.blend</a></p></header>
+    <p class="dl">Finished file for this step: <a href="blend/step${i}.blend" download>step${i}.blend</a></p></header>
     ${step.html}<footer class="pager">${prev}${next}</footer>`;
   mountWidgets(content);
   scrollTo(0, 0);

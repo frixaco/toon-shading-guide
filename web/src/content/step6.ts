@@ -46,7 +46,7 @@ export const step6 = {
         If a change does something else, a wire is in the wrong place.</p>`)}
       <p><b>Check your shot:</b> scrub to a frame where the pose changes. If the shadow hides too much of the arm,
       lower the lit stop. If the shape works but the shadow looks muddy, keep the stops in place and change the shadow colour.</p>
-      <p>The finished file is <a href="/blend/step6.blend" download>step6.blend</a>.</p>
+      <p>The finished file is <a href="blend/step6.blend" download>step6.blend</a>.</p>
     `),
   ].join(''),
 };
