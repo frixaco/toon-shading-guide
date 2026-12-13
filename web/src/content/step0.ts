@@ -3,13 +3,13 @@ import { sec, shot, img, box, s } from './kit';
 export const step0 = {
   title: 'Paint first',
   html: [
-    sec({ at: 'rim', cam: 'shot', label: 'The finished shader through the Unity camera', ref: 'blender_final' }, `
+    sec({ at: 'rim', cam: 'shot', label: 'Full body · finished shader', ref: 'blender_final' }, `
       <h2>What you will build</h2>
-      <p>Compare SakuraRabbit's <i>ToonRain</i> with the Blender render through the same camera.
-      Look at the shoulder on the right. Unity blends the light into shadow. In Blender, you will draw that boundary with a red band.</p>
+      <p>Look at the arm on the right. The grey surface shows how much light reaches each point.
+      You will turn that measurement into a strip of red between peach and plum, then add a blue edge.</p>
       <div class="pair">
-        ${img('/goal/unity_final.png', 'Unity: the original ToonRain scene.')}
-        ${img('goal/blender_final.png', 'Blender: the toon shader you will build.')}
+        ${img('ref/s1_pi.png', 'Step 1: measure the light.')}
+        ${img('ref/s5_rim.png', 'Step 5: paint the same body.')}
       </div>
       <p>Start with these five choices. Then try your own palette:</p>
       <ol>
@@ -33,32 +33,31 @@ export const step0 = {
         <li>Click a screenshot to see it full size.</li>
       </ul>
     `),
-    sec({ at: 'flat', label: 'Emission only: each material shows one flat colour', ref: 's0_flat' }, `
+    sec({ at: 'flat', label: 'Emission only: one flat colour', ref: 's0_flat' }, `
       <h2>0.1 One flat colour</h2>
       <p>Dim a white light on a matte peach surface and you get a darker peach. How do you get plum instead?
       Pick both colours yourself. Later you will <b>measure</b> the light to decide <b>where</b> to use each one.
-      Start with one flat colour per material.</p>
+      Start with one flat colour.</p>
       ${box('do', 'Do this', `<ol>
-        <li>Open <code>start.blend</code>. The objects <b>Body</b> and <b>Sweater</b> have the materials <b>Skin</b> and <b>Sweater</b>.</li>
+        <li>Open <code>start.blend</code>. It has one mesh, <b>Body</b>, with one material, <b>Skin</b>.</li>
         <li>Click the <b>Shading</b> tab at the top of the window. Select <b>Body</b>.</li>
         <li>In the Shader Editor (bottom half), click the <b>Principled BSDF</b> node and press <kbd>X</kbd> to delete it.</li>
         <li>With the mouse over the Shader Editor, press <kbd>Shift A</kbd>, type <code>Emission</code>, press <kbd>Enter</kbd>, and click to place the node.
           You add every node in this guide this way.</li>
         <li>Drag from the Emission node's <b>Emission</b> ${s('shader')} output to the Material Output node's <b>Surface</b> ${s('shader')} input.</li>
         <li>Click the Emission node's <b>Color</b> field. In the <b>Hex</b> field, type <code>FAC4A6</code> and press <kbd>Enter</kbd>.</li>
-        <li>Select <b>Sweater</b> and do the same, with <code>C9C9D2</code>.</li>
         <li>Move the mouse over the 3D viewport. Press <kbd>Numpad 0</kbd> to look through the camera.
           Press <kbd>Z</kbd> and pick <b>Rendered</b>, so the viewport shows your materials.</li>
       </ol>`)}
       ${shot('s0_flat', 'Emission, Color FAC4A6, Strength 1 → Material Output, Surface.')}
-      <p><b>Result:</b> two flat colours, with no shadows. Your Blender colours may look greyer than the 3D view.
+      <p><b>Result:</b> a flat peach silhouette with no shadows. It may look greyer in Blender than in the 3D view.
       The viewer already uses the display setting you will choose in 0.2.</p>
       ${box('why', 'What Emission does', `
         <p>An Emission surface sends out its own colour and ignores every lamp. It is pure paint:
         the colour you pick goes straight to the camera.
         Everything in the rest of this guide only decides <b>which paint each point gets</b>.</p>`)}
       ${box('num', 'Your numbers', `
-        <p><code>FAC4A6</code> and <code>C9C9D2</code> are my lit colours for skin and sweater. Pick your own.</p>
+        <p><code>FAC4A6</code> is my colour for lit skin. Pick your own.</p>
         <p>Leave <b>Strength</b> at 1. Strength multiplies the colour.
         At 2, <code>FAC4A6</code> comes out as <span class="sw" style="background:#FFFFE2"></span> <code>FFFFE2</code>:
         red and green go past full brightness and clip. (Measured in Blender.)</p>`)}

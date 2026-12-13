@@ -3,7 +3,7 @@
   blender -b --factory-startup --python build_guide.py
 Writes web/public/blend/stepN.blend, web/public/assets/character.glb, web/public/ref/*.png,
 web/public/goal/blender_final.png and web/src/generated/scene.json.
-GUIDE_TOONRAIN=1 builds from the Unity export into ../blender/guide-private instead of web/public.
+GUIDE_POPREQ=1 builds from private/v10.blend into private/guide instead of web/public.
 GUIDE_ONLY_REF=1 skips assets and .blend files; GUIDE_STEPS="2,3" limits which steps are rebuilt.
 """
 import bpy, json, math, os, sys
@@ -20,13 +20,10 @@ for d in (BLEND, ASSETS, REF, GOAL, GEN):
 ONLY_REF = os.environ.get("GUIDE_ONLY_REF") == "1"
 ONLY = [int(s) for s in os.environ["GUIDE_STEPS"].split(",")] if os.environ.get("GUIDE_STEPS") else None
 
-# ---------------------------------------------------------------- web asset: the welded, posed mesh
+# ---------------------------------------------------------------- web asset: the body alone
 if not ONLY_REF:
     G.base_scene()
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLEND, "start.blend"))  # what step 0 starts from
-    bpy.ops.object.select_all(action="DESELECT")
-    for nm in ("Body", "Sweater"):
-        bpy.data.objects[nm].select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(ASSETS, "character.glb"), export_format="GLB",
                               use_selection=True, export_materials="NONE", export_normals=True,
                               export_texcoords=False, export_tangents=False, export_yup=True, export_morph=False,
@@ -71,11 +68,8 @@ def outline_cases():
     """Step 4's proofs, close up: one setting undone, in the state where the reader tries it.
     4.1 (culling not yet ticked): Flip off, Material Offset 0. 4.2: as built, and Shadow culling off."""
     sc = bpy.context.scene
-    cam = G.make_shot_camera()
-    old_res = sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage
-    sc.render.resolution_x, sc.render.resolution_y = G.SHOT["res"]
-    sc.render.resolution_percentage = 50
-    mods = [bpy.data.objects[n].modifiers["Solidify"] for n in ("Body", "Sweater")]
+    cam = G.make_camera("Detail", dict(G.CAM, fov_y=14.0, target=G.Vector((0, 0, 1.34))))
+    mods = [bpy.data.objects["Body"].modifiers["Solidify"]]
     ol = bpy.data.materials["Outline"]
     for name, things, attr, undone, culled in (("s4_noflip", mods, "use_flip_normals", False, False),
                                                ("s4_nooffset", mods, "material_offset", 0, False),
@@ -89,7 +83,6 @@ def outline_cases():
         for t, v in zip(things, old):
             setattr(t, attr, v)
     ol.use_backface_culling = ol.use_backface_culling_shadow = True
-    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = old_res
     bpy.data.objects.remove(cam)
 
 
@@ -106,14 +99,10 @@ for step in steps:
         render(*args)
     if step == 4:
         outline_cases()
-    if step == G.LAST:  # the finished look through the Unity camera, next to Unity's own picture in step 0
-        sc = bpy.context.scene
-        cam = G.make_shot_camera()
-        sc.eevee.taa_render_samples = 64
-        res = sc.render.resolution_x, sc.render.resolution_y
-        sc.render.resolution_x, sc.render.resolution_y = G.SHOT["res"]
+    if step == G.LAST:
+        cam = G.make_camera("Overview", G.SHOT)
+        bpy.context.scene.eevee.taa_render_samples = 64
         render("blender_final", cam=cam.name, path=os.path.join(GOAL, "blender_final.png"))
-        sc.render.resolution_x, sc.render.resolution_y = res
 for f in os.listdir(BLEND):
     if f.endswith(".blend1"):
         os.remove(os.path.join(BLEND, f))
@@ -126,11 +115,8 @@ def cam(c):
     return dict(pos=T(c["pos"]), target=T(c["target"]), fovY=c["fov_y"], width=G.RES[0], height=G.RES[1])
 
 
-S = G.SHOT
 data = dict(
-    camera=cam(G.CAM), camera2=cam(G.CAM2),
-    shot=dict(pos=T(S["pos"]), target=T(S["pos"] + S["fwd"] * 1.6), up=T(S["up"]), fovY=S["fov_y"],
-              width=S["res"][0], height=S["res"][1]),
+    camera=cam(G.CAM), camera2=cam(G.CAM2), shot=cam(G.SHOT),
     background=G.BACKGROUND, worldDefault=0.05,
     lamps=[dict(name=l["name"], channel=list(l["channel"]), rot=list(l["rot"]), dir=T(G.lamp_dir(l["rot"])))
            for l in G.LAMPS],

@@ -21,7 +21,7 @@ export const step3 = {
       A pure red sun adds light to the red channel only. Shader to RGB measures the three channels separately.
       So if the Key is red and the Edge is green, the red number says "how much Key light" and the green number says "how much Edge light".</p>
       ${box('do', 'Do this', `<ol>
-        <li>In both materials, add a <b>Separate Color</b> node. It splits a colour into its three numbers.</li>
+        <li>Select <b>Body</b>. In Skin, add a <b>Separate Color</b> node. It splits a colour into its three numbers.</li>
         <li>Wire Vector Math's <b>Vector</b> → Separate Color's <b>Color</b> input.</li>
         <li>Wire Separate Color's <b>Red</b> ${s('float')} output → the Color Ramp's <b>Factor</b>.</li>
       </ol>`)}
@@ -49,12 +49,11 @@ export const step3 = {
       <p>A <b>layer</b> is a colour, plus how much it covers the colours below it.
       A Color Ramp stop holds both: a colour and an <b>Alpha</b>. Alpha 0 covers nothing, 1 covers fully.
       So a second ramp turns "how much Edge light" into "how much blue".</p>
-      ${box('do', 'Do this (Skin, then Sweater)', `<ol>
+      ${box('do', 'Select Body and edit Skin', `<ol>
         <li>Add a second <b>Color Ramp</b> and set it to <b>Ease</b>.</li>
         <li>Wire Separate Color's <b>Green</b> → its <b>Factor</b>.</li>
         <li>Click the left stop. Set Pos <code>0.25</code>. Open its colour, type Hex <code>A6E1FF</code>, and set <b>A</b> (Alpha) to <code>0</code>.</li>
-        <li>Click the right stop. Set Pos <code>0.45</code>, colour <code>A6E1FF</code>, A <code>0.9</code>.
-          (Sweater: <code>B8E6FF</code> for both stops.)</li>
+        <li>Click the right stop. Set Pos <code>0.45</code>, colour <code>A6E1FF</code>, A <code>0.9</code>.</li>
         <li>Add a <b>Mix Color</b> node. Wire the Key's Color Ramp <b>Color</b> → Mix's <b>A</b>.</li>
         <li>Wire the new ramp's <b>Color</b> → Mix's <b>B</b>, and its <b>Alpha</b> → Mix's <b>Factor</b>.</li>
         <li>Wire Mix's <b>Result</b> → Emission's <b>Color</b>.</li>
@@ -77,10 +76,10 @@ export const step3 = {
         <li>Add a sun named <code>Side</code>: Rotation X <code>70</code>, Y <code>0</code>, Z <code>-98</code>, Color <code>0000FF</code>.</li>
       </ol>`)}
       ${shot('s3_third', 'Object tab of the Side sun: Rotation 70°, 0°, -98°.', 'narrow')}
-      ${box('do', 'Then (Skin, then Sweater)', `<ol>
+      ${box('do', 'Select Body and edit Skin', `<ol>
         <li>Add a third Color Ramp (Ease). Wire Separate Color's <b>Blue</b> → its Factor.</li>
         <li>Left stop: Pos <code>0</code>, colour <code>D63BB8</code>, A <code>0</code>.
-          Right stop: Pos <code>0.5</code>, colour <code>D63BB8</code>, A <code>0.45</code>. (Sweater: <code>9A4CC0</code>.)</li>
+          Right stop: Pos <code>0.5</code>, colour <code>D63BB8</code>, A <code>0.45</code>.</li>
         <li>Add a second Mix Color. Wire the first Mix's <b>Result</b> → its <b>A</b>, the new ramp's Color → its <b>B</b>,
           and the new ramp's Alpha → its <b>Factor</b>.</li>
         <li>Wire the second Mix's Result → Emission's Color.</li>

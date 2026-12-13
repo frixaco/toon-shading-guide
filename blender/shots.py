@@ -91,10 +91,6 @@ def props(ctx, search):
     return a
 
 
-def target_mat(sub):
-    return {"mats": "Skin", "skin": "Skin", "sweater": "Sweater"}.get(sub.on)
-
-
 def gen():
     bpy.context.preferences.view.ui_scale = 1.25
     bpy.context.preferences.view.smooth_view = 0  # no zoom animation in the shots
@@ -110,6 +106,8 @@ def gen():
     yield 0.6
     steps = [int(s) for s in ONLY.split(",")] if ONLY else list(range(0, G.LAST + 1))
     for n in steps:
+        if sys.platform == "darwin":
+            bpy.context.preferences.view.ui_scale = 0.8 if n == 5 else 1.25
         big.ui_type = "VIEW_3D"  # a node editor left open on a deleted tree can crash Blender during the rebuild
         yield 0.2
         G.build_to(n - 1)
@@ -117,7 +115,7 @@ def gen():
         for sub, touched in G.iter_step(n):
             spec = sub.shot
             if spec == "auto":
-                spec = ("nodes", target_mat(sub))
+                spec = ("nodes", "Skin")
             if spec is None:
                 continue
             kind = spec[0]
@@ -154,12 +152,14 @@ def gen():
                 tree = bpy.context.scene.world.node_tree
                 editor(big, tree, "WORLD")
             select(tree, touched)
+            # The final ramp spans the full height of the tree. Fit the entire chain on smaller screens.
+            selected = bool(touched) and sub.key != "s5_rim"
             yield 0.3
             redraw()  # new nodes have no size until they are drawn once; framing needs it
-            frame(big, bool(touched))
+            frame(big, selected)
             yield 0.5
             redraw()
-            frame(big, bool(touched))  # again, once every new node has been drawn and has its real size
+            frame(big, selected)  # again, once every new node has been drawn and has its real size
             yield 0.8
             shoot(big, sub.key)
             select(tree, set())

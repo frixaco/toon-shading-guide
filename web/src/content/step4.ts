@@ -11,7 +11,6 @@ export const step4 = {
         <li>Select <b>Body</b> and open the <b>Material</b> tab (red sphere).</li>
         <li>Click <b>+</b> right of the slot list to add a slot, then click <b>New</b>. Name the material <code>Outline</code>.</li>
         <li>In the Shader Editor, replace Outline's Principled BSDF with an <b>Emission</b>, as in step 0.1. Color <code>1A0F1A</code>.</li>
-        <li>Select <b>Sweater</b>, add a slot, and pick <b>Outline</b> from the list instead of clicking New.</li>
       </ol>`)}
       <div class="pair">
         ${shot('s4_slot', "Body's slots: Skin, then Outline. Settings: no culling yet.")}
@@ -19,7 +18,7 @@ export const step4 = {
       </div>
       <p>Nothing changes yet, because no face uses the new slot. <code>1A0F1A</code> is my line colour:
       a near-black plum, a little warmer than black, so it sits well next to plum shadows.</p>
-      ${box('do', 'Do this: the shell (Body, then Sweater)', `<ol>
+      ${box('do', 'Do this: the shell on Body', `<ol>
         <li>Open the <b>Modifier</b> tab (wrench). Click <b>Add Modifier</b> → <b>Generate</b> → <b>Solidify</b>.</li>
         <li>Set <b>Thickness</b> to <code>0.0015</code> m. Leave <b>Offset</b> at <code>-1</code>.</li>
         <li>Open the <b>Normals</b> panel and tick <b>Flip</b>.</li>
@@ -30,7 +29,7 @@ export const step4 = {
         ${shot('s4_flip', 'Normals: Flip ticked.')}
         ${shot('s4_matoffset', 'Materials: Material Offset 1.')}
       </div>
-      <p><b>Result:</b> you see a dark silhouette. On the ToonRain model, the top of the neck and thin parts of the bow stay bright.</p>
+      <p><b>Result:</b> you see a dark silhouette. Small gaps can stay bright where the surface folds inward.</p>
       ${box('why', 'What the three settings do', `
         <ul>
           <li><b>Solidify</b> gives the surface a thickness. It makes a second layer of faces 1.5 mm away and joins the two layers.</li>
@@ -40,8 +39,8 @@ export const step4 = {
         <p>Blender draws both sides of a face unless you tell it not to. So the camera sees the near side of the shell, and the body is hidden.</p>`)}
       <p>Undo one of the two settings and the shell stops covering the body. Blender renders, close up:</p>
       <div class="pair">
-        ${img('ref/s4_noflip.png', 'Flip off: the Outline layer sits underneath the skin and sweater.')}
-        ${img('ref/s4_nooffset.png', 'Material Offset 0: the shell uses the original skin and sweater colours.')}
+        ${img('ref/s4_noflip.png', 'Flip off: the Outline layer sits under the skin.')}
+        ${img('ref/s4_nooffset.png', 'Material Offset 0: the shell uses Skin.')}
       </div>
       ${box('num', 'The fixed numbers', `
         <ul>
@@ -62,7 +61,7 @@ export const step4 = {
         <li>Under <b>Backface Culling</b>, tick <b>Camera</b> and <b>Shadow</b>. Leave <b>Light Probe Volume</b> ticked.</li>
       </ol>`)}
       ${shot('s4_culling', 'Outline material, Settings: Backface Culling, Camera and Shadow ticked.', 'narrow')}
-      <p><b>Result:</b> the dark cover is gone. Thin dark lines stay around the body and along the sweater's folds.</p>
+      <p><b>Result:</b> the dark cover is gone. A thin line follows the body, including the inner edges of the arms.</p>
       <p>Why a line stays: this is the body and the shell cut through and seen from above, with the camera on the left.</p>
       ${widget('hull')}
       <p>Where the camera looks at the body, it sees the back of the shell, so culling skips it and the skin shows through.

@@ -7,7 +7,7 @@ export const step1 = {
       <h2>1.1 A white surface as a light meter</h2>
       <p>The goal of this step: a number at every point of the model that says how much light reaches it.
       Step 2 turns that number into paint.</p>
-      ${box('do', 'Do this (Skin material, then Sweater)', `<ol>
+      ${box('do', 'Do this in Skin', `<ol>
         <li>Add a <b>Diffuse BSDF</b> node and a <b>Shader to RGB</b> node.</li>
         <li>Set the Diffuse BSDF node's <b>Color</b> to white: Hex <code>FFFFFF</code>.</li>
         <li>Wire Diffuse BSDF's <b>BSDF</b> ${s('shader')} output → Shader to RGB's <b>Shader</b> ${s('shader')} input.</li>
@@ -43,8 +43,8 @@ export const step1 = {
           <li><b>Rotation Z</b> turns it around the model. Seen through the camera: 0 = from the front, -90 = from the left of the picture,
             90 = from the right, 180 = from behind.</li>
         </ul>
-        <p>My Key: X 83 (7° above level), Z -32 (from the front, a little to the left). That puts the shadow edge across the chest,
-        where its shape reads well. It is where ToonRain's warm front lamp stands. Aim yours with the sliders under the 3D view.</p>`)}
+        <p>My Key: X 83 (7° above level), Z -32 (from the front, a little to the left). Look for the shadow along the arm on the right.
+        Aim the Key with the sliders under the 3D view.</p>`)}
       ${box('num', 'Leave Strength at 1 and Angle as it is', `
         <p><b>Strength</b> (Light tab, green bulb) stays 1. Step 1.4 shows why.</p>
         <p><b>Angle</b> is how big the sun looks in the sky. A bigger sun blurs the edges of cast shadows. The default keeps them crisp.</p>`)}
@@ -75,7 +75,8 @@ export const step1 = {
       <p>The lightest point now measures only 0.318, not 1. (Measured: a white surface facing a Strength 1 sun.)
       0.318 is 1/π. A matte surface spreads the light it gets over the whole half-sphere above it,
       and Blender's math for that spreading divides by π. We undo it.</p>
-      ${box('do', 'Do this (Skin, then Sweater)', `<ol>
+      ${box('do', 'Do this', `<ol>
+        <li>Select <b>Body</b> and switch the Shader Editor from <b>World</b> back to <b>Object</b>.</li>
         <li>Add a <b>Vector Math</b> node and set its menu to <b>Scale</b>. Set <b>Scale</b> to <code>3.1416</code> (π).</li>
         <li>Wire Shader to RGB's <b>Color</b> → Vector Math's <b>Vector</b> ${s('vector')} input.</li>
         <li>Wire Vector Math's <b>Vector</b> output → Emission's <b>Color</b>.</li>

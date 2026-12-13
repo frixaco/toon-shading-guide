@@ -10,32 +10,21 @@ Each material turns each measurement into colours with a Color Ramp: the Key's r
 much it covers), stacked with Mix Color. Lamps and stop positions decide shapes; stop colours decide colours.
 """
 import bpy, json, math, os
-from mathutils import Vector, Euler, Matrix
+from mathutils import Vector, Euler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUIDE = os.path.dirname(HERE)
 SR = os.path.dirname(GUIDE)
 WEB = os.path.join(GUIDE, "web")
 # Keep the mesh source and its destination paired. Vite copies web/public into every public build.
-if os.environ.get("GUIDE_TOONRAIN") == "1":
-    EXP = os.path.join(SR, "blender", "export")
-    PUB = os.path.join(SR, "blender", "guide-private")
-else:
-    EXP = os.path.join(SR, "blender", "practice", "blender", "export")
-    PUB = os.path.join(WEB, "public")
+PRIVATE = os.environ.get("GUIDE_POPREQ") == "1"
+PUB = os.path.join(GUIDE, "private", "guide") if PRIVATE else os.path.join(WEB, "public")
 
 RES = (960, 1080)
-# Thighs up (the model is 1.19 m tall, without a head), from the front right: the side the Unity camera looks from.
-CAM = dict(pos=Vector((0.75, -1.52, 1.05)), target=Vector((0.0, -0.03, 0.85)), fov_y=30.0)
-# The Unity shot (close-up, long lens), for the comparison image in step 0.
-_LJ = json.load(open(os.path.join(EXP, "lights_final.json")))
-_SJ = json.load(open(os.path.join(EXP, "scene.json")))
-SHOT = dict(pos=Vector((-_LJ["camera"]["posU"][0], -_LJ["camera"]["posU"][2], _LJ["camera"]["posU"][1])),
-            fwd=Vector((-_LJ["camera"]["fwdU"][0], -_LJ["camera"]["fwdU"][2], _LJ["camera"]["fwdU"][1])).normalized(),
-            up=Vector((-_LJ["camera"]["upU"][0], -_LJ["camera"]["upU"][2], _LJ["camera"]["upU"][1])).normalized(),
-            fov_y=_LJ["camera"]["fovV"], res=(_SJ["camera"]["pixelW"], _SJ["camera"]["pixelH"]))
-# A second view, for the check in step 6: from the model's right, a little higher.
-CAM2 = dict(pos=Vector((-1.30, -1.02, 1.30)), target=Vector((0.0, -0.03, 0.85)), fov_y=30.0)
+# Frame the arms and head for the lessons, then check the whole silhouette in the overview.
+CAM = dict(pos=Vector((0.78, -1.98, 1.31)), target=Vector((0, 0, 1.16)), fov_y=30.0)
+CAM2 = dict(pos=Vector((-1.50, -1.35, 1.68)), target=Vector((0, 0, 1.16)), fov_y=30.0)
+SHOT = dict(pos=Vector((1.25, -3.42, 1.12)), target=Vector((0, 0, 0.83)), fov_y=30.0)
 
 # ------------------------------------------------------------------ the values this page uses
 # Every value below is a design choice that the course explains; the web view reads them from scene.json.
@@ -53,17 +42,12 @@ LAMPS = [
 # key: the Key ramp's stop positions (shadow, band, lit); the step 2 sub-steps build it up to this.
 # edge/side/rim: one layer each: at = (from, to), where its ramp goes from no cover to full cover;
 # color = what it paints; cover = the Alpha of its second stop (how much it hides what is below).
-# Only the Sweater gets a rim (step 5), as in ToonRain, whose skin material has its rim switched off.
 MATS = {
     "Skin": dict(
         shadow="#A9577A", band="#E2475C", lit="#FAC4A6", key=(0.04, 0.12, 0.30),
         edge=dict(at=(0.25, 0.45), color="#A6E1FF", cover=0.9),
-        side=dict(at=(0.0, 0.5), color="#D63BB8", cover=0.45)),
-    "Sweater": dict(
-        shadow="#5D5279", band="#7E6C9A", lit="#C9C9D2", key=(0.04, 0.12, 0.30),
-        edge=dict(at=(0.25, 0.45), color="#B8E6FF", cover=0.9),
-        side=dict(at=(0.0, 0.5), color="#9A4CC0", cover=0.45),
-        rim=dict(at=(0.6, 0.85), color="#F4F0FF", cover=0.7)),
+        side=dict(at=(0.0, 0.5), color="#D63BB8", cover=0.45),
+        rim=dict(at=(0.6, 0.85), color="#F4F0FF", cover=0.35)),
 }
 OUTLINE = dict(thickness=0.0015, color="#1A0F1A")
 PI = math.pi  # a white surface facing a Strength-1 sun measures 1/pi; x pi makes it 1
@@ -102,33 +86,33 @@ def reset():
             bpy.data.images.remove(im)
 
 
-def build_mesh(fname, objname):
-    """Weld the mesh so the outline shell (step 4) has no gaps."""
-    import bmesh
-    d = json.load(open(os.path.join(EXP, fname)))
-    pos, tris = d["pos"], d["tris"]
-    n = len(pos) // 3
-    verts = [cv(pos[3 * i:3 * i + 3]) for i in range(n)]
-    faces = [(tris[i], tris[i + 2], tris[i + 1]) for i in range(0, len(tris), 3)]
-    me = bpy.data.meshes.new(objname)
-    me.from_pydata(verts, [], faces)
-    uv = d["uv"]
-    if uv:
-        lay = me.uv_layers.new(name="UVMap")
-        lv = [0] * len(me.loops)
-        me.loops.foreach_get("vertex_index", lv)
-        flat = []
-        for vi in lv:
-            flat += (uv[2 * vi], uv[2 * vi + 1])
-        lay.data.foreach_set("uv", flat)
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-    bm.to_mesh(me)
-    bm.free()
+def build_body():
+    if PRIVATE:
+        # Bake Mirror and Subdivision before adding the lesson's Solidify modifier.
+        with bpy.data.libraries.load(os.path.join(GUIDE, "private", "v10.blend")) as (_, dst):
+            dst.objects = ["body"]
+        source = dst.objects[0]
+        bpy.context.scene.collection.objects.link(source)
+        evaluated = source.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        me = bpy.data.meshes.new_from_object(evaluated)
+        me.transform(evaluated.matrix_world)
+        me.materials.clear()
+        bpy.data.objects.remove(source)
+        me.name = "Body"
+    else:
+        path = os.path.join(SR, "blender", "practice", "blender", "export", "mesh_Body.json")
+        d = json.load(open(path))
+        pos, tris = d["pos"], d["tris"]
+        verts = [cv(pos[i:i + 3]) * (1.60 / 1.19) for i in range(0, len(pos), 3)]
+        faces = [(tris[i], tris[i + 2], tris[i + 1]) for i in range(0, len(tris), 3)]
+        me = bpy.data.meshes.new("Body")
+        me.from_pydata(verts, [], faces)
     me.shade_smooth()
-    ob = bpy.data.objects.new(objname, me)
+    ob = bpy.data.objects.new("Body", me)
     bpy.context.scene.collection.objects.link(ob)
+    bpy.data.orphans_purge(do_recursive=True)
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
     return ob
 
 
@@ -157,22 +141,8 @@ def make_camera(name, cfg):
     return cam
 
 
-def make_shot_camera():
-    cd = bpy.data.cameras.new("Unity Shot")
-    cd.sensor_fit = "VERTICAL"
-    cd.angle_y = math.radians(SHOT["fov_y"])
-    cd.clip_start, cd.clip_end = 0.05, 200
-    cam = bpy.data.objects.new("Unity Shot", cd)
-    bpy.context.scene.collection.objects.link(cam)
-    f, up = SHOT["fwd"], SHOT["up"]
-    right = f.cross(up).normalized()
-    up = right.cross(f).normalized()
-    cam.matrix_world = Matrix.Translation(SHOT["pos"]) @ Matrix((right, up, -f)).transposed().to_4x4()
-    return cam
-
-
 def base_scene():
-    """Before step 0: the two meshes with Blender's default material, a camera, Blender's default world."""
+    """Before step 0: one body with Blender's default material, a camera and the default world."""
     reset()
     sc = bpy.context.scene
     sc.name = "Guide"
@@ -201,14 +171,12 @@ def base_scene():
         for area in scr.areas:
             if area.type == "VIEW_3D":
                 area.spaces.active.shading.use_compositor = "DISABLED"
-    body = build_mesh("mesh_Body.json", "Body")
-    sweater = build_mesh("mesh_Sweater.json", "Sweater")
-    for ob, nm in ((body, "Skin"), (sweater, "Sweater")):
-        m = bpy.data.materials.new(nm)
-        m.use_nodes = True
-        ob.data.materials.append(m)
+    body = build_body()
+    m = bpy.data.materials.new("Skin")
+    m.use_nodes = True
+    body.data.materials.append(m)
     sc.camera = make_camera("Camera", CAM)
-    return body, sweater
+    return body
 
 
 # ------------------------------------------------------------------ node building
@@ -337,12 +305,12 @@ def top_layer(k):
 
 
 class Sub:
-    """One sub-step. on: 'mats' (Skin then Sweater), 'skin', 'sweater' or 'scene'.
+    """One sub-step. on: 'skin' or 'scene'.
     shot: None, ('nodes', material), ('world',), ('props', context, object, search, how)
     or 'auto' (= nodes of the first material it ran on). how: None or 'CM' (click the View Transform
     field open)."""
 
-    def __init__(self, key, fn, on="mats", shot="auto"):
+    def __init__(self, key, fn, on="skin", shot="auto"):
         self.key, self.fn, self.on, self.shot = key, fn, on, shot
 
 
@@ -495,21 +463,16 @@ def s4_material():
 
 
 def s4_slot():
-    for nm in ("Body", "Sweater"):
-        ob = bpy.data.objects[nm]
-        ob.data.materials.append(bpy.data.materials["Outline"])
-        ob.active_material_index = len(ob.data.materials) - 1
-    bpy.context.view_layer.objects.active = bpy.data.objects["Body"]
+    ob = bpy.data.objects["Body"]
+    ob.data.materials.append(bpy.data.materials["Outline"])
+    ob.active_material_index = 1
 
 
 def s4_solidify():
-    for nm in ("Body", "Sweater"):
-        ob = bpy.data.objects[nm]
-        mod = ob.modifiers.new("Solidify", "SOLIDIFY")
-        mod.thickness = OUTLINE["thickness"]  # Offset stays at its default, -1: +1 draws the same line
-        mod.use_flip_normals = True  # the shell faces inward, so culling hides its near side
-        mod.material_offset = 1  # shell faces use slot 0 + 1 = Outline
-    bpy.context.view_layer.objects.active = bpy.data.objects["Body"]
+    mod = bpy.data.objects["Body"].modifiers.new("Solidify", "SOLIDIFY")
+    mod.thickness = OUTLINE["thickness"]
+    mod.use_flip_normals = True
+    mod.material_offset = 1
 
 
 def s4_cull():
@@ -521,6 +484,7 @@ def s4_cull():
 # ================================================================== step 5: a rim that follows the camera
 def s5_rim(k, cfg):
     """Layer Weight's Facing: 0 where the surface faces the camera, 1 where it turns edge-on."""
+    bpy.data.objects["Body"].active_material_index = 0
     lw = k.node("ShaderNodeLayerWeight", "Layer Weight")
     layer(k, "Rim", lw.outputs["Facing"], cfg["rim"])
 
@@ -554,7 +518,7 @@ STEPS = {
         S("s4_flip", lambda: set(), "scene", ("props", "MODIFIER", "Body", "Flip", None)),
         S("s4_matoffset", lambda: set(), "scene", ("props", "MODIFIER", "Body", "Material Offset", None)),
         S("s4_culling", s4_cull, "scene", ("props", "MATERIAL", "Body", "Backface", None))],
-    5: [S("s5_rim", s5_rim, "sweater")],
+    5: [S("s5_rim", s5_rim)],
     6: [S("s6_camera", s6_camera, "scene", None)],
 }
 LAST = max(STEPS)
@@ -563,16 +527,11 @@ LAST = max(STEPS)
 def iter_step(n):
     """Apply step n one sub-step at a time; yield (sub, touched node names on the shot target)."""
     for sub in STEPS[n]:
-        touched = set()
-        names = {"mats": ("Skin", "Sweater"), "skin": ("Skin",), "sweater": ("Sweater",)}.get(sub.on)
-        if names:
-            for nm in names:
-                k = Kit(bpy.data.materials[nm], nm)
-                sub.fn(k, MATS[nm])
-                arrange(k)
-                t = k.take()
-                if nm == names[0]:
-                    touched = t
+        if sub.on == "skin":
+            k = Kit(bpy.data.materials["Skin"])
+            sub.fn(k, MATS["Skin"])
+            arrange(k)
+            touched = k.take()
         else:
             touched = sub.fn() or set()
         yield sub, touched

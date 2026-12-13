@@ -11,12 +11,12 @@ Live: https://toon-guide-production.up.railway.app
 - The three suns are pure red, green and blue, so Separate Color gives one measurement per sun.
 - In each material, the Key's Color Ramp picks the base colours. Each other sun's Color Ramp is a layer (colour, plus Alpha = cover), stacked with Mix Color.
 - The outline is a Solidify shell (Flip, Material Offset 1) painted by an Emission material with Backface Culling for Camera and Shadow.
-- The Sweater adds a rim: Layer Weight Facing → Color Ramp → Mix Color.
+- Teach the shader on Body alone. Add the rim to Skin: Layer Weight Facing → Color Ramp → Mix Color.
 
 ## Layout
 
 - `blender/guide_lib.py` is the single source of truth for every step. `STEPS[n]` is a list of `Sub(key, fn, on, shot)`:
-  - `on` says what a sub-step edits: `mats` (Skin, then Sweater), `skin`, `sweater` or `scene`.
+  - `on` says what a sub-step edits: `skin` or `scene`.
   - `shot` says what `shots.py` captures after it: a node tree, the world's nodes or a Properties tab. See the `Sub` docstring.
   - The constants at the top (`LAMPS`, `MATS`, `OUTLINE`, `BACKGROUND`, the cameras) are the course's art choices. Colours are hex codes as typed into Blender's Hex field.
 - `blender/build_guide.py` writes, under `web/public/`: `blend/start.blend` (the model and a camera), `blend/stepN.blend`, `assets/character.glb`, the reference renders `ref/*.png` (the `REFS` dict, plus step 4's close-up outline proofs in `outline_cases`) and `goal/blender_final.png`. It also writes `web/src/generated/scene.json`.
@@ -27,16 +27,11 @@ Live: https://toon-guide-production.up.railway.app
   - `src/widgets.ts`: the 2D explainer canvases (`lambert`, `ramp2`, `ramp3`, `hull`).
   - `src/main.ts`: routing (`#/N`), and which section drives the 3D view.
 
-## Inputs outside this repo
+## Model inputs
 
-These are read from the parent folder `C:\Users\frixa\stuff\unity-sr\` and are not committed:
-
-- `blender/practice/blender/export/`: the original practice mannequin made by `blender/practice/loom.py`, plus `lights_final.json` and `scene.json` for the camera. The same inputs are on the Mac under `~/stuff/3d/unity-sr/`.
-- `blender/export/`: the original mesh, pose and camera from the `ToonRain/` Unity project. The private guide uses these inputs.
-
-`web/public/goal/unity_final.png` is a Unity screenshot. No script makes it, so keep it.
-
-`web/public/` is gitignored. Never commit it, any render, or any texture. Railway serves every file in this folder publicly. Keep the paid ToonRain mesh, its textures, and all files built from `blender/export/` outside it. Use only the practice mannequin for public builds.
+- Public: `../blender/practice/blender/export/mesh_Body.json`, the practice mannequin. Railway serves all of `web/public/` publicly. Keep Popreq and paid ToonRain assets out of it.
+- Private: `private/v10.blend` is a copy. Keep the original Popreq directory read-only. Use only the evaluated `body` mesh in lessons and downloads. Keep the old Unity screenshot in `private/unity_final.png`.
+- Never commit `private/`, `web/public/`, renders, models or textures.
 
 ## Commands
 
@@ -46,7 +41,7 @@ The shell is PowerShell. Python exists only inside Blender:
 
 - Build `.blend` files, assets and refs (about a minute):
   `& $B -b --factory-startup --python-exit-code 1 --python blender\build_guide.py`
-  - Run once with `GUIDE_TOONRAIN` unset for practice and once with `$env:GUIDE_TOONRAIN="1"` for `../blender/guide-private/`. Clear the variable before taking shared screenshots.
+  - Run once with `GUIDE_POPREQ` unset for practice and once with `GUIDE_POPREQ=1` for `private/guide/`. Clear the variable before taking shared screenshots.
   - `GUIDE_STEPS="4,5"` limits the steps.
   - `GUIDE_ONLY_REF=1` renders refs only.
 - Screenshots need a real window, not `-b`:
@@ -93,8 +88,8 @@ Two Railway services in the `main` project (workspace `personal`):
 
 - **`toon-guide`** serves the site. Railway builds it from GitHub (`main`, root `Dockerfile`) on every push, so pushing deploys code and text changes.
   - Both editions open at `/`. The private link sets a browser cookie and redirects to `/`. Keep the Railway variable `TOONRAIN_LINK` out of Git and the public page. Changing it invalidates existing links and cookies.
-- **`toon-guide-assets`** serves practice files on port 8080 and ToonRain files on 8081. Keep both ports internal. The service uses `web/Dockerfile.assets` via `RAILWAY_DOCKERFILE_PATH`.
+- **`toon-guide-assets`** serves practice files on port 8080 and Popreq files on 8081. Keep both ports internal. The service uses `web/Dockerfile.assets` via `RAILWAY_DOCKERFILE_PATH`.
   - Run `web\deploy-assets.ps1` from the repo after either set of generated files changes. It stages both sets for one Railway upload.
-  - Check that `/assets/character.glb` matches the practice mesh in a fresh browser. After opening the private link, check that the same URL matches `../blender/guide-private/assets/character.glb` and still does after reopening `/`.
+  - Check that `/assets/character.glb` matches the practice mesh in a fresh browser. After opening the private link, check that the same URL matches `private/guide/assets/character.glb` and still does after reopening `/`.
 
 Pushing is a deploy, so push only when asked.

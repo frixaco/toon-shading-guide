@@ -8,7 +8,7 @@ export const step2 = {
       <p>A <b>Color Ramp</b> is a lookup bar. You give it a number from 0 to 1 at its <b>Factor</b> input.
       It finds that spot on its bar and outputs the colour there.
       The small markers under the bar are <b>stops</b>. Each stop holds a position and a colour.</p>
-      ${box('do', 'Do this (Skin, then Sweater)', `<ol>
+      ${box('do', 'Do this in Skin', `<ol>
         <li>Add a <b>Color Ramp</b> node.</li>
         <li>Wire Vector Math's <b>Vector</b> output → Color Ramp's <b>Factor</b> ${s('float')} input.</li>
         <li>Wire Color Ramp's <b>Color</b> output → Emission's <b>Color</b>.</li>
@@ -19,7 +19,7 @@ export const step2 = {
     `),
     sec({ at: 'hard', knobs: ['stops'], label: 'Constant ramp: black below the lit stop, white from there up', ref: 's2_hard' }, `
       <h2>2.2 Decide where the shadow starts</h2>
-      ${box('do', 'Do this (Skin, then Sweater)', `<ol>
+      ${box('do', 'Do this', `<ol>
         <li>On the Color Ramp, change the menu that says <b>Linear</b> to <b>Constant</b>.</li>
         <li>Click the white stop at the right end of the bar. Set <b>Pos</b> to <code>0.12</code>.</li>
       </ol>`)}
@@ -39,7 +39,6 @@ export const step2 = {
       ${box('do', 'Do this', `<ol>
         <li>Click the black stop. Click the colour field under <b>Pos</b> and type Hex <code>A9577A</code> (plum).</li>
         <li>Click the white stop and type <code>FAC4A6</code> (peach).</li>
-        <li>In the Sweater material: <code>5D5279</code> and <code>C9C9D2</code>.</li>
       </ol>`)}
       ${shot('s2_colors', 'The two stops: A9577A at Pos 0, FAC4A6 at Pos 0.12.')}
       <p><b>Result:</b> peach in the light, plum in the shadow, with a hard edge.</p>
@@ -55,7 +54,7 @@ export const step2 = {
     `),
     sec({ at: 'soft', knobs: ['stops'], label: 'Ease ramp: the colours blend between the stops', ref: 's2_soft' }, `
       <h2>2.4 Soften the edge</h2>
-      ${box('do', 'Do this (Skin, then Sweater)', `<ol>
+      ${box('do', 'Do this', `<ol>
         <li>Change <b>Constant</b> to <b>Ease</b>.</li>
         <li>Set the shadow stop's Pos to <code>0.04</code> and the lit stop's Pos to <code>0.30</code>.</li>
       </ol>`)}
@@ -74,7 +73,6 @@ export const step2 = {
       ${box('do', 'Do this', `<ol>
         <li>Click the <b>+</b> button on the Color Ramp. A new stop appears.</li>
         <li>With the new stop selected, set Pos to <code>0.12</code> and its colour to <code>E2475C</code>.</li>
-        <li>In the Sweater material, use <code>7E6C9A</code>.</li>
       </ol>`)}
       ${shot('s2_band', 'Three stops: A9577A at 0.04, E2475C at 0.12, FAC4A6 at 0.30.')}
       <p><b>Result:</b> a thin red line where light meets shadow.
@@ -88,7 +86,7 @@ export const step2 = {
       <h2>2.6 Check yourself</h2>
       <p>Use the sliders and colour fields under the 3D view. Predict the result first, then try it.</p>
       <ul>
-        <li><b>Make the skin lighter without changing the sweater.</b> Change the Skin's lit colour. The Sweater has its own ramp, so it stays.</li>
+        <li><b>Lighten the skin without moving the shadow.</b> Change <i>Skin lit</i>. Leave the stops in place.</li>
         <li><b>Move the shadow edge without changing a colour.</b> Drag a stop. Only the shapes move.</li>
         <li><b>Move the light.</b> Turn the Key. Every shadow moves. Every colour stays.</li>
       </ul>

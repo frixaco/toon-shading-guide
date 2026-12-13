@@ -22,7 +22,7 @@ export const STAGES = [
   'edge', // 3.5  + the Edge layer
   'layers', // 3.6  + the Side layer
   'outline', // 4    + the outline shell
-  'rim', // 5    + the Sweater's rim
+  'rim', // 5    + the skin rim
 ] as const;
 export type Stage = (typeof STAGES)[number];
 /** Slider groups a section can offer. */
@@ -38,7 +38,6 @@ export interface ViewState {
   knobs?: Knob[];
 }
 
-type Mat = (typeof S.mats)['Sweater'];
 const SMALL_GPU = matchMedia('(pointer: coarse)').matches;
 const SM = SMALL_GPU ? 2048 : 4096;
 const v3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -66,7 +65,7 @@ uniform mat4 uSMat0; uniform mat4 uSMat1; uniform mat4 uSMat2;
 uniform float uWorld;
 uniform vec3 uLit; uniform vec3 uShadow; uniform vec3 uBand; uniform vec3 uKey;
 uniform vec3 uEdgeCol; uniform vec3 uEdge; uniform vec3 uSideCol; uniform vec3 uSide;
-uniform bool uHasRim; uniform vec3 uRimCol; uniform vec3 uRim;
+uniform vec3 uRimCol; uniform vec3 uRim;
 varying vec3 vN; varying vec3 vW;
 
 vec3 toSRGB(vec3 c) {
@@ -117,7 +116,7 @@ void main() {
     col = keyRamp(uAt == AT_MERGED ? m0 + m1 : m0);
     if (uAt >= AT_EDGE) col = layer(col, uEdgeCol, uEdge, m1);
     if (uAt >= AT_LAYERS) col = layer(col, uSideCol, uSide, m2);
-    if (uAt >= AT_RIM && uHasRim) col = layer(col, uRimCol, uRim, 1.0 - abs(dot(N, V))); // Layer Weight, Facing
+    if (uAt >= AT_RIM) col = layer(col, uRimCol, uRim, 1.0 - abs(dot(N, V))); // Layer Weight, Facing
   }
   gl_FragColor = vec4(toSRGB(col), 1.0);
 }`;
@@ -159,12 +158,10 @@ export class Viewer {
   private controls: OrbitControls;
   private scene = new THREE.Scene();
   private U: Record<string, THREE.IUniform> = {};
-  private mats: { name: 'Skin' | 'Sweater'; u: Record<string, THREE.IUniform> }[] = [];
   private shadows: { rt: THREE.WebGLRenderTarget; cam: THREE.OrthographicCamera }[] = [];
-  private hulls: THREE.Mesh[] = [];
+  private hull?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private arrows: THREE.Mesh[][] = [];
-  private bodies: THREE.Mesh[] = [];
-  private sphere = new THREE.Sphere(new THREE.Vector3(0, 0.6, 0), 0.7);
+  private sphere = new THREE.Sphere();
   private dirty = true;
   private camKey = '';
   private state: ViewState = { at: 'flat', label: '' };
@@ -179,7 +176,7 @@ export class Viewer {
   private defaults() {
     return {
       key: [S.lamps[0].rot[0], S.lamps[0].rot[2]], edge: [S.lamps[1].rot[0], S.lamps[1].rot[2]],
-      mats: clone(S.mats), line: S.outline.thickness,
+      skin: clone(S.mats.Skin), line: S.outline.thickness,
     };
   }
 
@@ -217,6 +214,10 @@ export class Viewer {
       uAt: { value: 0 }, uRgb: { value: false }, uLamps: { value: 1 }, uChannels: { value: false },
       uL0: { value: new THREE.Vector3() }, uL1: { value: new THREE.Vector3() }, uL2: { value: new THREE.Vector3() },
       uWorld: { value: WORLD }, uLine: { value: S.outline.thickness }, uCol: { value: new THREE.Vector3() },
+      uLit: { value: new THREE.Vector3() }, uShadow: { value: new THREE.Vector3() }, uBand: { value: new THREE.Vector3() },
+      uKey: { value: new THREE.Vector3() }, uEdgeCol: { value: new THREE.Vector3() }, uEdge: { value: new THREE.Vector3() },
+      uSideCol: { value: new THREE.Vector3() }, uSide: { value: new THREE.Vector3() },
+      uRimCol: { value: new THREE.Vector3() }, uRim: { value: new THREE.Vector3() },
     };
     for (let i = 0; i < 3; i++) {
       const rt = new THREE.WebGLRenderTarget(SM, SM, { format: THREE.RedFormat });
@@ -246,29 +247,14 @@ export class Viewer {
 
   private async load() {
     const gltf = await new GLTFLoader().loadAsync('assets/character.glb');
-    const meshes: THREE.Mesh[] = [];
-    gltf.scene.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
-    const box = new THREE.Box3();
-    for (const m of meshes) {
-      const name = /sweater/i.test(m.name) ? 'Sweater' : 'Skin';
-      const u: Record<string, THREE.IUniform> = {
-        uLit: { value: new THREE.Vector3() }, uShadow: { value: new THREE.Vector3() }, uBand: { value: new THREE.Vector3() },
-        uKey: { value: new THREE.Vector3() }, uEdgeCol: { value: new THREE.Vector3() }, uEdge: { value: new THREE.Vector3() },
-        uSideCol: { value: new THREE.Vector3() }, uSide: { value: new THREE.Vector3() },
-        uHasRim: { value: name === 'Sweater' }, uRimCol: { value: new THREE.Vector3() }, uRim: { value: new THREE.Vector3() },
-      };
-      m.material = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide, uniforms: { ...this.U, ...u } });
-      this.mats.push({ name, u });
-      this.bodies.push(m);
-      box.expandByObject(m);
-      const hull = new THREE.Mesh(m.geometry, new THREE.ShaderMaterial({
-        vertexShader: hullVert, fragmentShader: hullFrag, side: THREE.BackSide, uniforms: { uCol: this.U.uCol },
-      }));
-      m.add(hull);
-      this.hulls.push(hull);
-    }
-    box.getBoundingSphere(this.sphere);
-    this.scene.add(gltf.scene);
+    const body = gltf.scene.getObjectByName('Body') as THREE.Mesh;
+    body.material = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide, uniforms: this.U });
+    this.hull = new THREE.Mesh(body.geometry, new THREE.ShaderMaterial({
+      vertexShader: hullVert, fragmentShader: hullFrag, side: THREE.BackSide, uniforms: { uCol: this.U.uCol },
+    }));
+    body.add(this.hull);
+    new THREE.Box3().setFromObject(body).getBoundingSphere(this.sphere);
+    this.scene.add(body);
     this.ui.loading.remove();
     this.shadowKeys = ['', '', ''];
     this.sync();
@@ -277,7 +263,7 @@ export class Viewer {
   /** depth seen from a sun, to test "can the sun see this point?"; only the model casts shadows */
   private updateShadow(i: number, L: THREE.Vector3) {
     const key = L.toArray().map((x) => x.toFixed(5)).join();
-    if (key === this.shadowKeys[i] || !this.bodies.length) return;
+    if (key === this.shadowKeys[i] || !this.hull) return;
     this.shadowKeys[i] = key;
     const { rt, cam } = this.shadows[i];
     const r = this.sphere.radius * 1.02;
@@ -287,7 +273,7 @@ export class Viewer {
     cam.lookAt(this.sphere.center);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    const hidden = [...this.hulls, ...this.arrows.flat()].filter((o) => o.visible);
+    const hidden = [this.hull, ...this.arrows.flat()].filter((o) => o.visible);
     hidden.forEach((o) => (o.visible = false));
     this.scene.overrideMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     this.renderer.setRenderTarget(rt);
@@ -320,7 +306,6 @@ export class Viewer {
   private resetView() {
     const c = this.camCfg();
     this.camera.fov = c.fovY;
-    this.camera.up.copy('up' in c ? v3(c.up as number[]) : new THREE.Vector3(0, 1, 0));
     this.camera.position.copy(v3(c.pos));
     this.controls.target.copy(v3(c.target));
     this.camera.updateProjectionMatrix();
@@ -365,8 +350,7 @@ export class Viewer {
   /** the slider rows this section offers */
   private buildKnobs() {
     const s = this.state, p = this.p, host = this.ui.knobs;
-    const skin = () => p.mats.Skin;
-    const both = (f: (m: Mat | (typeof S.mats)['Skin']) => void) => { f(p.mats.Skin); f(p.mats.Sweater); };
+    const { skin } = p;
     const pos = (v: number) => `${v.toFixed(2)} (${acosDeg(v).toFixed(0)}°)`;
     const rows: (Slide | { color: string; get: () => string; set: (h: string) => void })[] = [];
     const at = STAGES.indexOf(s.at);
@@ -376,36 +360,37 @@ export class Viewer {
         { label: 'Key rotation Z', min: -180, max: 180, step: 1, get: () => p.key[1], set: (v: number) => (p.key[1] = v), fmt: (v: number) => `${v}°` });
       if (k === 'stops') {
         const st = (i: 0 | 1 | 2, label: string) => ({
-          label, min: 0, max: 1, step: 0.01, fmt: pos, get: () => skin().key[i],
-          set: (v: number) => both((m) => {
-            m.key[i] = v;
-            for (let j = 0; j < i; j++) m.key[j] = Math.min(m.key[j], v);
-            for (let j = i + 1; j < m.key.length; j++) m.key[j] = Math.max(m.key[j], v);
-          }),
+          label, min: 0, max: 1, step: 0.01, fmt: pos, get: () => skin.key[i],
+          set: (v: number) => {
+            skin.key[i] = v;
+            for (let j = 0; j < i; j++) skin.key[j] = Math.min(skin.key[j], v);
+            for (let j = i + 1; j < skin.key.length; j++) skin.key[j] = Math.max(skin.key[j], v);
+          },
         });
         if (s.at === 'hard' || s.at === 'two') rows.push(st(1, 'Lit stop'));
         else if (s.at === 'soft') rows.push(st(0, 'Shadow stop'), st(2, 'Lit stop'));
         else rows.push(st(0, 'Shadow stop'), st(1, 'Band stop'), st(2, 'Lit stop'));
       }
       if (k === 'colors') {
-        rows.push({ color: 'Skin shadow', get: () => skin().shadow, set: (h: string) => (skin().shadow = h) });
-        if (at >= STAGES.indexOf('band')) rows.push({ color: 'Skin band', get: () => skin().band, set: (h: string) => (skin().band = h) });
-        rows.push({ color: 'Skin lit', get: () => skin().lit, set: (h: string) => (skin().lit = h) });
+        rows.push({ color: 'Skin shadow', get: () => skin.shadow, set: (h: string) => (skin.shadow = h) });
+        if (at >= STAGES.indexOf('band')) rows.push({ color: 'Skin band', get: () => skin.band, set: (h: string) => (skin.band = h) });
+        rows.push({ color: 'Skin lit', get: () => skin.lit, set: (h: string) => (skin.lit = h) });
       }
       if (k === 'edgeSun') rows.push(
         { label: 'Edge rotation X', min: 0, max: 180, step: 1, get: () => p.edge[0], set: (v: number) => (p.edge[0] = v), fmt: (v: number) => `${v}°` },
         { label: 'Edge rotation Z', min: -180, max: 180, step: 1, get: () => p.edge[1], set: (v: number) => (p.edge[1] = v), fmt: (v: number) => `${v}°` });
       if (k === 'edge') rows.push(
-        { label: 'Edge starts', min: 0, max: 1, step: 0.01, fmt: pos, get: () => skin().edge.at[0], set: (v: number) => both((m) => (m.edge.at[0] = Math.min(v, m.edge.at[1]))) },
-        { label: 'Edge full', min: 0, max: 1, step: 0.01, fmt: pos, get: () => skin().edge.at[1], set: (v: number) => both((m) => (m.edge.at[1] = Math.max(v, m.edge.at[0]))) },
-        { color: 'Skin edge', get: () => skin().edge.color, set: (h: string) => (skin().edge.color = h) });
+        { label: 'Edge starts', min: 0, max: 1, step: 0.01, fmt: pos, get: () => skin.edge.at[0], set: (v: number) => (skin.edge.at[0] = Math.min(v, skin.edge.at[1])) },
+        { label: 'Edge full', min: 0, max: 1, step: 0.01, fmt: pos, get: () => skin.edge.at[1], set: (v: number) => (skin.edge.at[1] = Math.max(v, skin.edge.at[0])) },
+        { color: 'Skin edge', get: () => skin.edge.color, set: (h: string) => (skin.edge.color = h) });
       if (k === 'line') rows.push({ label: 'Thickness', min: 0, max: 0.006, step: 0.0005, get: () => p.line, set: (v: number) => (p.line = v), fmt: (v: number) => `${(v * 1000).toFixed(1)} mm` });
       if (k === 'rim') {
-        const rim = () => p.mats.Sweater.rim;
+        const { rim } = skin;
         const fromCam = (v: number) => `${v.toFixed(2)} (${acosDeg(1 - v).toFixed(0)}°)`; // Facing = 1 - cos(angle to the camera)
         rows.push(
-          { label: 'Rim starts', min: 0, max: 1, step: 0.01, fmt: fromCam, get: () => rim().at[0], set: (v: number) => (rim().at[0] = Math.min(v, rim().at[1])) },
-          { label: 'Rim full', min: 0, max: 1, step: 0.01, fmt: fromCam, get: () => rim().at[1], set: (v: number) => (rim().at[1] = Math.max(v, rim().at[0])) });
+          { label: 'Rim starts', min: 0, max: 1, step: 0.01, fmt: fromCam, get: () => rim.at[0], set: (v: number) => (rim.at[0] = Math.min(v, rim.at[1])) },
+          { label: 'Rim full', min: 0, max: 1, step: 0.01, fmt: fromCam, get: () => rim.at[1], set: (v: number) => (rim.at[1] = Math.max(v, rim.at[0])) },
+          { label: 'Rim alpha', min: 0, max: 1, step: 0.01, get: () => rim.cover, set: (v: number) => (rim.cover = v) });
       }
     }
     host.innerHTML = '';
@@ -452,27 +437,23 @@ export class Viewer {
     });
     this.U.uLine.value = at >= STAGES.indexOf('outline') ? p.line : 0;
     (this.U.uCol.value as THREE.Vector3).copy(lin(S.outline.color));
-    for (const { name, u } of this.mats) {
-      const m = p.mats[name] as Mat;
-      (u.uLit.value as THREE.Vector3).copy(lin(m.lit));
-      (u.uShadow.value as THREE.Vector3).copy(lin(m.shadow));
-      (u.uBand.value as THREE.Vector3).copy(lin(m.band));
-      (u.uKey.value as THREE.Vector3).fromArray(m.key);
-      (u.uEdgeCol.value as THREE.Vector3).copy(lin(m.edge.color));
-      (u.uEdge.value as THREE.Vector3).set(m.edge.at[0], m.edge.at[1], m.edge.cover);
-      (u.uSideCol.value as THREE.Vector3).copy(lin(m.side.color));
-      (u.uSide.value as THREE.Vector3).set(m.side.at[0], m.side.at[1], m.side.cover);
-      if (m.rim) {
-        (u.uRimCol.value as THREE.Vector3).copy(lin(m.rim.color));
-        (u.uRim.value as THREE.Vector3).set(m.rim.at[0], m.rim.at[1], m.rim.cover);
-      }
+    const u = this.U, m = p.skin;
+    u.uLit.value.copy(lin(m.lit));
+    u.uShadow.value.copy(lin(m.shadow));
+    u.uBand.value.copy(lin(m.band));
+    u.uKey.value.fromArray(m.key);
+    u.uEdgeCol.value.copy(lin(m.edge.color));
+    u.uEdge.value.set(m.edge.at[0], m.edge.at[1], m.edge.cover);
+    u.uSideCol.value.copy(lin(m.side.color));
+    u.uSide.value.set(m.side.at[0], m.side.at[1], m.side.cover);
+    u.uRimCol.value.copy(lin(m.rim.color));
+    u.uRim.value.set(m.rim.at[0], m.rim.at[1], m.rim.cover);
+    if (this.hull) {
+      this.hull.visible = at >= STAGES.indexOf('outline');
+      const side = s.shell ? THREE.DoubleSide : THREE.BackSide;
+      const material = this.hull.material;
+      if (material.side !== side) { material.side = side; material.needsUpdate = true; }
     }
-    const side = s.shell ? THREE.DoubleSide : THREE.BackSide; // BackSide = Backface Culling, Camera
-    this.hulls.forEach((h) => {
-      h.visible = at >= STAGES.indexOf('outline');
-      const m = h.material as THREE.ShaderMaterial;
-      if (m.side !== side) { m.side = side; m.needsUpdate = true; }
-    });
     // arrows toward each sun: white until the lamps get their own channels, then red, green, blue
     const centre = this.sphere.center.clone().add(new THREE.Vector3(0, 0.15, 0));
     this.arrows.forEach((parts, i) => parts.forEach((o) => {

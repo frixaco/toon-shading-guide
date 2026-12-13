@@ -2,5 +2,6 @@ node_modules/
 dist/
 __pycache__/
 .amp/
+private/
 # Railway serves these generated practice files publicly, outside Git.
 web/public/
