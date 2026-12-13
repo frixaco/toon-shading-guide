@@ -1,7 +1,5 @@
 import type { ViewState } from '../viewer';
 
-export const toonRain = location.pathname === '/toonrain/';
-
 /** A text section. While it is being read, the 3D view shows `st`. */
 export const sec = (st: ViewState, body: string) =>
   `<section data-state='${JSON.stringify(st).replace(/'/g, '&#39;')}'><div class="eye">3D view: ${st.label}</div>${body}</section>`;

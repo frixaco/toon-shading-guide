@@ -4,21 +4,19 @@
 
 :{$PORT:8080} {
 	root * /srv
-	redir /toonrain /toonrain/ 308
-	handle_path /toonrain/* {
-		basic_auth {
-			frixaco {$TOONRAIN_HASH}
-		}
+	@old path /toonrain /toonrain/
+	redir @old / 308
+
+	# Open the guide at / and remember the edition on this browser.
+	@open {
+		path /
+		expression `{env.TOONRAIN_LINK} != null && {env.TOONRAIN_LINK} != "" && {query.t} == {env.TOONRAIN_LINK}`
+	}
+	handle @open {
 		header Cache-Control "private, no-store"
-		# Both guides use the same app. Only the model, renders and downloads differ.
-		handle / {
-			file_server
-		}
-		handle {
-			reverse_proxy {$TOONRAIN_UPSTREAM:toon-guide-assets.railway.internal:8081} {
-				header_up -Authorization
-			}
-		}
+		header Referrer-Policy no-referrer
+		header Set-Cookie "__Host-toonrain={env.TOONRAIN_LINK}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax"
+		redir * / 303
 	}
 
 	# the built app (index.html, /assets/index-*.js and .css)
@@ -26,8 +24,21 @@
 	handle @built {
 		file_server
 	}
-	# Public practice files come from a separate file server root.
+
+	@original {
+		path /assets/character.glb /blend/* /ref/* /goal/blender_final.png
+		expression `{env.TOONRAIN_LINK} != null && {env.TOONRAIN_LINK} != "" && {http.request.cookie.__Host-toonrain} == {env.TOONRAIN_LINK}`
+	}
+	header Vary Cookie
+	handle @original {
+		header Cache-Control "private, no-store"
+		reverse_proxy {$TOONRAIN_UPSTREAM:toon-guide-assets.railway.internal:8081} {
+			header_up -Cookie
+		}
+	}
 	handle {
-		reverse_proxy {$ASSETS_UPSTREAM:toon-guide-assets.railway.internal:8080}
+		reverse_proxy {$ASSETS_UPSTREAM:toon-guide-assets.railway.internal:8080} {
+			header_up -Cookie
+		}
 	}
 }

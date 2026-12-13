@@ -1,4 +1,4 @@
-import { sec, shot, img, box, widget, toonRain } from './kit';
+import { sec, shot, img, box, widget } from './kit';
 
 export const step4 = {
   title: 'The outline',
@@ -30,7 +30,7 @@ export const step4 = {
         ${shot('s4_flip', 'Normals: Flip ticked.')}
         ${shot('s4_matoffset', 'Materials: Material Offset 1.')}
       </div>
-      <p><b>Result:</b> you see a dark silhouette.${toonRain ? ' In the Blender render, the top of the neck and thin parts of the bow stay bright.' : ''}</p>
+      <p><b>Result:</b> you see a dark silhouette. On the ToonRain model, the top of the neck and thin parts of the bow stay bright.</p>
       ${box('why', 'What the three settings do', `
         <ul>
           <li><b>Solidify</b> gives the surface a thickness. It makes a second layer of faces 1.5 mm away and joins the two layers.</li>

@@ -32,7 +32,7 @@ Live: https://toon-guide-production.up.railway.app
 These are read from the parent folder `C:\Users\frixa\stuff\unity-sr\` and are not committed:
 
 - `blender/practice/blender/export/`: the original practice mannequin made by `blender/practice/loom.py`, plus `lights_final.json` and `scene.json` for the camera. The same inputs are on the Mac under `~/stuff/3d/unity-sr/`.
-- `blender/export/`: the original mesh, pose and camera from the `ToonRain/` Unity project. The private guide at `/toonrain/` uses these inputs.
+- `blender/export/`: the original mesh, pose and camera from the `ToonRain/` Unity project. The private guide uses these inputs.
 
 `web/public/goal/unity_final.png` is a Unity screenshot. No script makes it, so keep it.
 
@@ -92,9 +92,9 @@ The shell is PowerShell. Python exists only inside Blender:
 Two Railway services in the `main` project (workspace `personal`):
 
 - **`toon-guide`** serves the site. Railway builds it from GitHub (`main`, root `Dockerfile`) on every push, so pushing deploys code and text changes.
-  - `web/Caddyfile` requires `TOONRAIN_HASH` (a Caddy bcrypt hash) for `/toonrain/`. Use relative URLs for model-specific files. Only shared screenshots, the Unity image and the app bundle use root-relative paths.
+  - Both editions open at `/`. The private link sets a browser cookie and redirects to `/`. Keep the Railway variable `TOONRAIN_LINK` out of Git and the public page. Changing it invalidates existing links and cookies.
 - **`toon-guide-assets`** serves practice files on port 8080 and ToonRain files on 8081. Keep both ports internal. The service uses `web/Dockerfile.assets` via `RAILWAY_DOCKERFILE_PATH`.
   - Run `web\deploy-assets.ps1` from the repo after either set of generated files changes. It stages both sets for one Railway upload.
-  - Check that `/toonrain/assets/character.glb` returns 401 without sign-in and matches `../blender/guide-private/assets/character.glb` after sign-in. `/assets/character.glb` must still match the practice mesh.
+  - Check that `/assets/character.glb` matches the practice mesh in a fresh browser. After opening the private link, check that the same URL matches `../blender/guide-private/assets/character.glb` and still does after reopening `/`.
 
 Pushing is a deploy, so push only when asked.

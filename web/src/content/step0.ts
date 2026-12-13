@@ -1,17 +1,15 @@
-import { sec, shot, img, box, s, toonRain } from './kit';
+import { sec, shot, img, box, s } from './kit';
 
 export const step0 = {
   title: 'Paint first',
   html: [
     sec({ at: 'rim', cam: 'shot', label: 'The finished shader through the Unity camera', ref: 'blender_final' }, `
       <h2>What you will build</h2>
-      ${toonRain ? `<p>Both images use the same model, pose and camera from SakuraRabbit's <i>ToonRain</i>.
-      Look at the shoulder on the right. Unity blends the light into shadow. In Blender, you will draw that boundary with a red band.</p>`
-      : `<p>Compare SakuraRabbit's <i>ToonRain</i> with the practice mannequin. Look at the colours and edges, even where the clothes differ.
-      <a href="/toonrain/">Open the original model</a> (sign-in required).</p>`}
+      <p>Compare SakuraRabbit's <i>ToonRain</i> with the Blender render through the same camera.
+      Look at the shoulder on the right. Unity blends the light into shadow. In Blender, you will draw that boundary with a red band.</p>
       <div class="pair">
         ${img('/goal/unity_final.png', 'Unity: the original ToonRain scene.')}
-        ${img('goal/blender_final.png', toonRain ? 'Blender: the same model with your toon shader.' : 'Blender: the shader on the practice mannequin.')}
+        ${img('goal/blender_final.png', 'Blender: the toon shader you will build.')}
       </div>
       <p>Start with these five choices. Then try your own palette:</p>
       <ol>
