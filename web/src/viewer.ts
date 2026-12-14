@@ -240,6 +240,8 @@ export class Viewer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.screenSpacePanning = true;
+    // Pinch and wheel events update the camera before the next animation frame.
+    this.controls.addEventListener('change', () => { this.dirty = true; });
 
     this.U = {
       uAt: { value: 0 }, uRgb: { value: false }, uLamps: { value: 1 }, uChannels: { value: false },
@@ -266,7 +268,8 @@ export class Viewer {
     this.bindUI();
     new ResizeObserver(() => this.resize()).observe(this.stage);
     const loop = () => {
-      if (this.controls.update() || this.dirty) this.render();
+      this.controls.update();
+      if (this.dirty) this.render();
       requestAnimationFrame(loop);
     };
     loop();
