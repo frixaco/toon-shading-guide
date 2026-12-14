@@ -11,6 +11,8 @@ export const step0 = {
         ${img('ref/s1_pi.png', 'Step 1: measure the light.')}
         ${img('ref/s5_rim.png', 'Step 5: paint the same body.')}
       </div>
+      <p>The full-body preview uses a softer palette and front lighting. The lessons use stronger shadows
+      so you can see each change. Both use the same blue edge on the skin.</p>
       <p>Start with these five choices. Then try your own palette:</p>
       <ol>
         <li>Lit skin is a warm peach. Skin in shadow is plum: a different colour, not a darker peach.</li>
@@ -29,7 +31,7 @@ export const step0 = {
         <li><i>Compare with Blender render</i> lays the real Blender render over the view. Drag the slider to wipe between them.
           Compare puts every slider back to the guide's value first.</li>
         <li>Each step has a finished <code>.blend</code> at the top of the page. Step 0 starts from
-          <a href="blend/start.blend?v=popreq" download>start.blend</a>: the model, a camera and nothing else.</li>
+          <a href="blend/start.blend?v=popreq" download>start.blend</a>: the character and a camera, with no lamps yet.</li>
         <li>Click a screenshot to see it full size.</li>
       </ul>
     `),
@@ -39,8 +41,8 @@ export const step0 = {
       Pick both colours yourself. Later you will <b>measure</b> the light to decide <b>where</b> to use each one.
       Start with one flat colour.</p>
       ${box('do', 'Do this', `<ol>
-        <li>Open <code>start.blend</code>. It has one mesh, <b>Body</b>, with one material, <b>Skin</b>.</li>
-        <li>Click the <b>Shading</b> tab at the top of the window. Select <b>Body</b>.</li>
+        <li>Open <code>start.blend</code>. The hair, eyes and accessories already have materials. Leave them in place.</li>
+        <li>Click the <b>Shading</b> tab at the top of the window. Select <b>Body</b> and its <b>Skin</b> material.</li>
         <li>In the Shader Editor (bottom half), click the <b>Principled BSDF</b> node and press <kbd>X</kbd> to delete it.</li>
         <li>With the mouse over the Shader Editor, press <kbd>Shift A</kbd>, type <code>Emission</code>, press <kbd>Enter</kbd>, and click to place the node.
           You add every node in this guide this way.</li>
@@ -50,7 +52,7 @@ export const step0 = {
           Press <kbd>Z</kbd> and pick <b>Rendered</b>, so the viewport shows your materials.</li>
       </ol>`)}
       ${shot('s0_flat', 'Emission, Color FAC4A6, Strength 1 → Material Output, Surface.')}
-      <p><b>Result:</b> a flat peach silhouette with no shadows. It may look greyer in Blender than in the 3D view.
+      <p><b>Result:</b> the skin is flat peach with no shadows. It may look greyer in Blender than in the 3D view.
       The viewer already uses the display setting you will choose in 0.2.</p>
       ${box('why', 'What Emission does', `
         <p>An Emission surface sends out its own colour and ignores every lamp. It is pure paint:

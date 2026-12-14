@@ -87,7 +87,9 @@ def props(ctx, search):
     a = area("PROPERTIES")
     sp = a.spaces.active
     sp.context = ctx
-    sp.search_filter = search
+    if search:
+        sp.search_filter = search
+    a.tag_redraw()
     return a
 
 
@@ -107,7 +109,7 @@ def gen():
     steps = [int(s) for s in ONLY.split(",")] if ONLY else list(range(0, G.LAST + 1))
     for n in steps:
         if sys.platform == "darwin":
-            bpy.context.preferences.view.ui_scale = 0.8 if n == 5 else 1.25
+            bpy.context.preferences.view.ui_scale = 0.8 if n in (4, 5) else 1.25
         big.ui_type = "VIEW_3D"  # a node editor left open on a deleted tree can crash Blender during the rebuild
         yield 0.2
         G.build_to(n - 1)

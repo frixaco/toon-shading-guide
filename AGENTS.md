@@ -29,8 +29,8 @@ Live: https://toon-guide-production.up.railway.app
 
 ## Model inputs
 
-- The public guide opens at `/` without a login. Use the finished S6 model in the Step 0 overview and the evaluated V10 `body` alone in lessons and downloads.
-- Keep the original Popreq directory read-only. Build from `private/v10.blend` and `private/S6.blend`. Publish only the generated guide files, never the source projects or paid ToonRain assets.
+- The public guide opens at `/` without a login. Use the complete S6 character, including hair and facial features, in every step, comparison render and download.
+- Keep the original Popreq directory read-only. Build from `private/S6.blend`. Publish only the generated guide files, never the source projects or paid ToonRain assets.
 - The practice mannequin in `web/public/` is for local use. Only `web/public/shots/` supplies live Blender UI screenshots.
 - Never commit `private/`, `web/public/`, renders, models or textures.
 
@@ -42,7 +42,8 @@ The shell is PowerShell. Python exists only inside Blender:
 
 - Build `.blend` files, assets and refs (about a minute):
   `& $B -b --factory-startup --python-exit-code 1 --python blender\build_guide.py`
-  - Run once with `GUIDE_POPREQ` unset for practice and once with `GUIDE_POPREQ=1` for `private/guide/`. Clear the variable before taking shared screenshots.
+  - Run once with `GUIDE_POPREQ` unset for practice and once with `GUIDE_POPREQ=1` for `private/guide/`.
+  - For Step 4 modifier screenshots, keep `GUIDE_POPREQ=1` so the Fine outline group appears. Copy those shots from `private/guide/shots/` to `web/public/shots/`. Clear the variable for shared screenshots.
   - `GUIDE_STEPS="4,5"` limits the steps.
   - `GUIDE_ONLY_REF=1` renders refs only.
 - Screenshots need a real window, not `-b`:

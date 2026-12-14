@@ -3,7 +3,7 @@
   blender -b --factory-startup --python build_guide.py
 Writes web/public/blend/stepN.blend, web/public/assets/character.glb, web/public/ref/*.png,
 web/public/goal/blender_final.png and web/src/generated/scene.json.
-GUIDE_POPREQ=1 builds from private/v10.blend into private/guide instead of web/public.
+GUIDE_POPREQ=1 builds from private/S6.blend into private/guide instead of web/public.
 GUIDE_ONLY_REF=1 skips assets and .blend files; GUIDE_STEPS="2,3" limits which steps are rebuilt.
 """
 import bpy, json, math, os, sys
@@ -21,51 +21,29 @@ ONLY_REF = os.environ.get("GUIDE_ONLY_REF") == "1"
 ONLY = [int(s) for s in os.environ["GUIDE_STEPS"].split(",")] if os.environ.get("GUIDE_STEPS") else None
 
 
-def add_showcase(*, export=False):
-    """S6 has its own topology. Keep the lesson mesh intact for steps 0–6."""
-    if not G.PRIVATE:
-        return
-    path = os.path.join(G.GUIDE, "private", "S6.blend")
-    with bpy.data.libraries.load(path) as (_, dst):
-        dst.collections = ["Showcase"]
-        dst.objects = ["Body"]
-    collection = dst.collections[0]
-    bpy.context.scene.collection.children.link(collection)
-    painted = dst.objects[0]
-    painted.name = "ShowcaseBody"
-    bpy.context.scene.collection.objects.link(painted)
-    body = bpy.data.objects["Body"]
-    hair = collection.all_objects["Hair"]
-    if not export:
-        body.hide_render = True
-        x, z = hair["look"]["key"]
-        bpy.data.objects["Key"].rotation_euler = math.radians(x), 0, math.radians(z)
-        return
-
+def prepare_character(body):
     # Three.js draws the outline itself. Preserve the variable width around the eyes and lips.
-    shell = painted.modifiers["Solidify"]
-    group = painted.vertex_groups[shell.vertex_group].index
-    inset = painted.data.attributes.new("_INSET", "FLOAT", "POINT")
-    for v in painted.data.vertices:
+    group = body.vertex_groups["Fine outline"].index
+    inset = body.data.attributes.new("_INSET", "FLOAT", "POINT")
+    for v in body.data.vertices:
         inset.data[v.index].value = 1 - next((g.weight for g in v.groups if g.group == group), 0)
-    painted.modifiers.remove(shell)
-    painted.data.materials.clear()
+    body.data.materials.clear()
     bpy.ops.object.select_all(action="DESELECT")
-    for ob in collection.all_objects:
+    for ob in bpy.data.collections["Showcase"].all_objects:
         ob.select_set(True)
-    bpy.context.view_layer.objects.active = hair
+    bpy.context.view_layer.objects.active = bpy.data.objects["Hair"]
     bpy.ops.object.convert(target="MESH")
     bpy.ops.object.join()
     bpy.context.object.name = "Showcase"
-    painted.select_set(True)
     body.select_set(True)
 
 
 # ---------------------------------------------------------------- web asset: keep Body independently selectable
 if not ONLY_REF:
-    G.base_scene()
+    body = G.base_scene()
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLEND, "start.blend"))  # what step 0 starts from
-    add_showcase(export=True)
+    if G.PRIVATE:
+        prepare_character(body)
     bpy.ops.export_scene.gltf(filepath=os.path.join(ASSETS, "character.glb"), export_format="GLB",
                               use_selection=True, export_materials="VIEWPORT" if G.PRIVATE else "NONE",
                               export_vertex_color="NAME" if G.PRIVATE else "MATERIAL", export_vertex_color_name="Wash",
@@ -144,7 +122,12 @@ for step in steps:
     if step == 4:
         outline_cases()
     if step == G.LAST:
-        add_showcase()
+        if G.PRIVATE:
+            look = bpy.data.objects["Hair"]["look"]
+            bpy.data.objects["Body"].data.materials[0] = bpy.data.materials["Portrait skin"]
+            G.Kit(bpy.data.materials["Outline"]).get("Emission").inputs["Color"].default_value = G.hexc(look["outline"]) + (1,)
+            x, z = look["key"]
+            bpy.data.objects["Key"].rotation_euler = math.radians(x), 0, math.radians(z)
         cam = G.make_camera("Overview", G.SHOT)
         bpy.context.scene.eevee.taa_render_samples = 64
         render("blender_final", cam=cam.name, path=os.path.join(GOAL, "blender_final.png"))

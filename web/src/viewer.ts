@@ -68,6 +68,7 @@ uniform vec3 uEdgeCol; uniform vec3 uEdge; uniform vec3 uSideCol; uniform vec3 u
 uniform vec3 uRimCol; uniform vec3 uRim;
 varying vec3 vN; varying vec3 vW;
 #ifdef USE_COLOR_ALPHA
+uniform bool uPaint;
 varying vec4 vWash;
 varying float vNeck;
 #endif
@@ -108,9 +109,13 @@ void main() {
   if (uAt == AT_FLAT) { gl_FragColor = vec4(toSRGB(uLit), 1.0); return; }
   if (uAt == AT_WORLD) { gl_FragColor = vec4(toSRGB(vec3(uWorld)), 1.0); return; }
   // the measurement: how directly each sun hits this point, 0 in its cast shadow
-  float m0 = max(dot(N, uL0), 0.0) * pcf(uSM0, uSMat0, P);
+  float m0 = uLamps > 0 ? max(dot(N, uL0), 0.0) * pcf(uSM0, uSMat0, P) : 0.0;
   float m1 = uLamps > 1 ? max(dot(N, uL1), 0.0) * pcf(uSM1, uSMat1, P) : 0.0;
   float m2 = uLamps > 2 ? max(dot(N, uL2), 0.0) * pcf(uSM2, uSMat2, P) : 0.0;
+  #ifdef HAIR
+  // The finished hair material reads all three channels even while the suns are white.
+  if (!uChannels) m0 = m1 = m2 = m0 + m1 + PI * uWorld;
+  #endif
   vec3 col;
   if (uAt == AT_SUN) col = vec3(uWorld + m0 / PI);
   else if (uAt == AT_BLACK) col = vec3(m0 / PI);
@@ -122,7 +127,7 @@ void main() {
     if (uAt >= AT_LAYERS) col = layer(col, uSideCol, uSide, m2);
     if (uAt >= AT_RIM) col = layer(col, uRimCol, uRim, 1.0 - abs(dot(N, V))); // Layer Weight, Facing
     #ifdef USE_COLOR_ALPHA
-    col = vNeck > 0.5 ? uShadow : mix(col, vWash.rgb, vWash.a);
+    if (uPaint) col = vNeck > 0.5 ? uShadow : mix(col, vWash.rgb, vWash.a);
     #endif
   }
   gl_FragColor = vec4(toSRGB(col), 1.0);
@@ -189,7 +194,7 @@ export class Viewer {
   private U: Record<string, THREE.IUniform> = {};
   private shadows: { rt: THREE.WebGLRenderTarget; cam: THREE.OrthographicCamera }[] = [];
   private hull?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  private showcase?: { group: THREE.Object3D; lesson: THREE.Mesh; finished: THREE.Mesh };
+  private showcase?: THREE.Object3D;
   private arrows: THREE.Mesh[][] = [];
   private sphere = new THREE.Sphere();
   private dirty = true;
@@ -221,7 +226,7 @@ export class Viewer {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.stage.append(this.renderer.domElement, ref, wipeLine, label, hint, loading);
+    this.stage.append(this.renderer.domElement, ref, wipeLine, hint, loading);
     const controls = el('div', 'vc');
     controls.innerHTML = `
       <div class="row">
@@ -232,6 +237,7 @@ export class Viewer {
       </div>
       <div class="row hidden" data-k="wipeRow"><span>Blender ◀</span><input type="range" min="0" max="100" value="50" data-k="wipe"><span>▶ this viewer</span></div>
       <div data-k="knobs"></div>`;
+    controls.prepend(label);
     root.append(this.stage, controls);
     for (const e of root.querySelectorAll<HTMLElement>('[data-k]')) this.ui[e.dataset.k!] = e;
     Object.assign(this.ui, { label, ref, wipeLine, loading, vc: controls });
@@ -246,7 +252,7 @@ export class Viewer {
     this.U = {
       uAt: { value: 0 }, uRgb: { value: false }, uLamps: { value: 1 }, uChannels: { value: false },
       uL0: { value: new THREE.Vector3() }, uL1: { value: new THREE.Vector3() }, uL2: { value: new THREE.Vector3() },
-      uWorld: { value: WORLD }, uLine: { value: S.outline.thickness }, uCol: { value: new THREE.Vector3() },
+      uWorld: { value: WORLD }, uLine: { value: S.outline.thickness }, uCol: { value: new THREE.Vector3() }, uPaint: { value: false },
     };
     for (let i = 0; i < 3; i++) {
       const rt = new THREE.WebGLRenderTarget(SM, SM, { format: THREE.RedFormat });
@@ -280,30 +286,24 @@ export class Viewer {
     const gltf = await new GLTFLoader().loadAsync('assets/character.glb?v=popreq');
     const body = gltf.scene.getObjectByName('Body') as THREE.Mesh;
     const shader = { vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide } as const;
-    body.material = new THREE.ShaderMaterial({ ...shader, uniforms: this.U });
+    body.material = new THREE.ShaderMaterial({ ...shader, uniforms: this.U, vertexColors: body.geometry.hasAttribute('color') });
     this.hull = new THREE.Mesh(body.geometry, new THREE.ShaderMaterial({
       vertexShader: hullVert, fragmentShader: hullFrag, side: THREE.BackSide, uniforms: { uCol: this.U.uCol },
     }));
     body.add(this.hull);
     new THREE.Box3().setFromObject(body).getBoundingSphere(this.sphere);
-    this.scene.add(body);
-    const group = gltf.scene.getObjectByName('Showcase');
-    if (group) {
-      const finished = gltf.scene.getObjectByName('ShowcaseBody') as THREE.Mesh;
-      finished.material = new THREE.ShaderMaterial({ ...shader, uniforms: this.U, vertexColors: true });
-      group.visible = false;
-      group.traverse((part) => {
-        if (!(part instanceof THREE.Mesh)) return;
-        const { color, userData } = part.material;
-        // Share the suns and shadow maps. The hair has its own ramps and already has thickness.
-        part.material = userData.toon
-          ? new THREE.ShaderMaterial({ ...shader, uniforms: { ...this.U, ...palette(userData.toon), uLine: { value: 0 } } })
-          : new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, vertexColors: !!userData.tinted });
-      });
-      group.add(finished);
-      this.scene.add(group);
-      this.showcase = { group, lesson: body, finished };
-    }
+    this.showcase = gltf.scene.getObjectByName('Showcase');
+    this.showcase?.traverse((part) => {
+      if (!(part instanceof THREE.Mesh)) return;
+      const { color, userData } = part.material;
+      part.material = userData.toon
+        ? new THREE.ShaderMaterial({ ...shader, defines: { HAIR: 1 }, uniforms: {
+            ...this.U, ...palette(userData.toon), uLine: { value: 0 },
+            uAt: { value: STAGES.indexOf('rim') }, uRgb: { value: false },
+          } })
+        : new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, vertexColors: !!userData.tinted });
+    });
+    this.scene.add(gltf.scene);
     this.ui.loading.remove();
     this.shadowKeys = ['', '', ''];
     this.sync();
@@ -366,7 +366,7 @@ export class Viewer {
     const inp = (k: string) => this.ui[k] as HTMLInputElement;
     this.ui.resetView.onclick = () => this.resetView();
     this.ui.portrait.onclick = () => {
-      this.resetView(this.showcase?.group.userData.portrait);
+      this.resetView(this.showcase?.userData.portrait);
       this.ui.label.textContent = 'Portrait · finished shader';
     };
     this.ui.more.onclick = () => { // phones: the slider rows fold away to leave room for the text
@@ -476,7 +476,7 @@ export class Viewer {
     const s = this.state, p = this.p, at = STAGES.indexOf(s.at);
     const lamps = at < STAGES.indexOf('sun') ? 0 : at < STAGES.indexOf('merged') ? 1 : at < STAGES.indexOf('layers') ? 2 : 3;
     const channels = at >= STAGES.indexOf('key');
-    const look = s.cam === 'shot' ? this.showcase?.group.userData.look : undefined;
+    const look = s.cam === 'shot' ? this.showcase?.userData.look : undefined;
     const key = look?.key ?? p.key;
     const dirs = [
       s.turned ? v3(S.turnedKey.dir) : sunDir(key[0], key[1]),
@@ -487,15 +487,8 @@ export class Viewer {
     this.U.uRgb.value = !!s.rgb;
     this.U.uLamps.value = lamps;
     this.U.uChannels.value = channels;
-    if (this.showcase && this.hull && this.showcase.group.visible !== !!look) {
-      const { group, lesson, finished } = this.showcase;
-      group.visible = !!look;
-      lesson.visible = !look;
-      const body = look ? finished : lesson;
-      this.hull.geometry = body.geometry;
-      body.add(this.hull);
-      this.shadowKeys.fill('');
-    }
+    this.U.uWorld.value = at <= STAGES.indexOf('sun') ? WORLD : 0;
+    this.U.uPaint.value = !!look;
     dirs.forEach((d, i) => {
       (this.U[`uL${i}`].value as THREE.Vector3).copy(d);
       if (i < lamps) this.updateShadow(i, d);

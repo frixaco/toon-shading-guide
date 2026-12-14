@@ -5,7 +5,7 @@ export const step1 = {
   html: [
     sec({ at: 'world', label: 'White Diffuse BSDF → Shader to RGB, under Blender\'s default world', ref: 's1_world_light' }, `
       <h2>1.1 A white surface as a light meter</h2>
-      <p>The goal of this step: a number at every point of the model that says how much light reaches it.
+      <p>The goal of this step: a number at every point on the skin that says how much light reaches it.
       Step 2 turns that number into paint.</p>
       ${box('do', 'Do this in Skin', `<ol>
         <li>Add a <b>Diffuse BSDF</b> node and a <b>Shader to RGB</b> node.</li>
@@ -15,14 +15,14 @@ export const step1 = {
           This replaces the colour you typed in step 0, for now.</li>
       </ol>`)}
       ${shot('s1_measure', 'Diffuse BSDF (white) → Shader to RGB → Emission, Color.')}
-      <p><b>Result:</b> the model disappears. It has exactly the grey of the background.</p>
+      <p><b>Result:</b> the skin blends into the grey background. The hair and eyes stay visible because they use other materials.</p>
       ${box('why', 'What the two nodes do', `
         <p><b>Diffuse BSDF</b> describes a matte surface, like paper. Its green socket carries a <i>rule</i> for what the
         surface does with light, not a colour. <b>Shader to RGB</b> runs that rule at each point, with all the light in the scene,
         and outputs the result as a colour. A white matte surface sends back all the light it gets,
         so this colour is the light that reaches the point. That is our light meter.</p>
-        <p>Why does the model vanish? Blender's default world is a dim grey sky. It lights every point equally, from every direction.
-        Under it, every point measures the same grey as the sky behind it. (Measured: one flat grey over the whole picture.)
+        <p>Why do the arms disappear? Blender's default world is a dim grey sky. It lights every point equally, from every direction.
+        Under it, the white surface measures the same grey as the sky behind it.
         Light that comes from everywhere gives no shape. Shape needs light from one direction.</p>`)}
       ${box('warn', 'EEVEE only', `<p>Shader to RGB works only in EEVEE, as Blender's manual says. Keep the Render Engine on EEVEE.</p>`)}
     `),

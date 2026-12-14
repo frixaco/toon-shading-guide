@@ -78,7 +78,7 @@ def to_three(v):
 # ------------------------------------------------------------------ scene
 def reset():
     for coll in (bpy.data.objects, bpy.data.collections, bpy.data.materials, bpy.data.lights,
-                 bpy.data.cameras, bpy.data.node_groups, bpy.data.meshes):
+                 bpy.data.cameras, bpy.data.node_groups, bpy.data.meshes, bpy.data.curves):
         for x in list(coll):
             coll.remove(x)
     for im in list(bpy.data.images):
@@ -88,17 +88,27 @@ def reset():
 
 def build_body():
     if PRIVATE:
-        # Bake Mirror and Subdivision before adding the lesson's Solidify modifier.
-        with bpy.data.libraries.load(os.path.join(GUIDE, "private", "v10.blend")) as (_, dst):
-            dst.objects = ["body"]
-        source = dst.objects[0]
-        bpy.context.scene.collection.objects.link(source)
-        evaluated = source.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        me = bpy.data.meshes.new_from_object(evaluated)
-        me.transform(evaluated.matrix_world)
-        me.materials.clear()
-        bpy.data.objects.remove(source)
-        me.name = "Body"
+        # Start with the fitted S6 character. Only Skin and its outline are built in the lessons.
+        with bpy.data.libraries.load(os.path.join(GUIDE, "private", "S6.blend")) as (_, dst):
+            dst.collections = ["Showcase"]
+            dst.objects = ["Body"]
+        parts = dst.collections[0]
+        bpy.context.scene.collection.children.link(parts)
+        # S6 seats the eye whites just inside the surface moved by Solidify. They also
+        # need to clear the unmodified skin before the outline lesson.
+        whites = parts.all_objects["Eye whites"].data
+        for v, n in zip(whites.vertices, [v.normal.copy() for v in whites.vertices]):
+            v.co += n * 0.00026
+        whites.update()
+        ob = dst.objects[0]
+        ob.modifiers.remove(ob.modifiers["Solidify"])
+        skin, outline = ob.data.materials
+        ob.data.materials.clear()
+        bpy.data.materials.remove(outline)
+        skin.name = "Portrait skin"
+        edge = MATS["Skin"]["edge"]
+        set_stops(Kit(skin).get("Edge Ramp"), layer_stops(edge))
+        parts.all_objects["Hair"]["look"]["skin"]["edge"] = edge
     else:
         path = os.path.join(SR, "blender", "practice", "blender", "export", "mesh_Body.json")
         d = json.load(open(path))
@@ -107,10 +117,10 @@ def build_body():
         faces = [(tris[i], tris[i + 2], tris[i + 1]) for i in range(0, len(tris), 3)]
         me = bpy.data.meshes.new("Body")
         me.from_pydata(verts, [], faces)
-    me.shade_smooth()
-    ob = bpy.data.objects.new("Body", me)
+        me.shade_smooth()
+        ob = bpy.data.objects.new("Body", me)
     bpy.context.scene.collection.objects.link(ob)
-    bpy.data.orphans_purge(do_recursive=True)
+    bpy.ops.object.select_all(action="DESELECT")
     bpy.context.view_layer.objects.active = ob
     ob.select_set(True)
     return ob
@@ -142,7 +152,7 @@ def make_camera(name, cfg):
 
 
 def base_scene():
-    """Before step 0: one body with Blender's default material, a camera and the default world."""
+    """Before step 0: the character with Blender's default skin material, camera and world."""
     reset()
     sc = bpy.context.scene
     sc.name = "Guide"
@@ -473,6 +483,9 @@ def s4_solidify():
     mod.thickness = OUTLINE["thickness"]
     mod.use_flip_normals = True
     mod.material_offset = 1
+    if PRIVATE:
+        mod.vertex_group = "Fine outline"
+        mod.invert_vertex_group = True
 
 
 def s4_cull():

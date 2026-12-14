@@ -21,15 +21,17 @@ export const step4 = {
       ${box('do', 'Do this: the shell on Body', `<ol>
         <li>Open the <b>Modifier</b> tab (wrench). Click <b>Add Modifier</b> → <b>Generate</b> → <b>Solidify</b>.</li>
         <li>Set <b>Thickness</b> to <code>0.0015</code> m. Leave <b>Offset</b> at <code>-1</code>.</li>
+        <li>In <b>Vertex Group</b>, select <b>Fine outline</b>. Click the double arrow to invert the weights.
+          This keeps the line thin around the eyes and lips without thinning it on the arms.</li>
         <li>Open the <b>Normals</b> panel and tick <b>Flip</b>.</li>
         <li>Open the <b>Materials</b> panel and set <b>Material Offset</b> to <code>1</code>.</li>
       </ol>`)}
-      ${shot('s4_solidify', 'Solidify: Thickness 0.0015 m, Offset -1.', 'narrow')}
+      ${shot('s4_solidify', 'Solidify: Thickness 0.0015 m, Offset -1, Fine outline inverted.', 'narrow')}
       <div class="pair">
         ${shot('s4_flip', 'Normals: Flip ticked.')}
         ${shot('s4_matoffset', 'Materials: Material Offset 1.')}
       </div>
-      <p><b>Result:</b> you see a dark silhouette. Small gaps can stay bright where the surface folds inward.</p>
+      <p><b>Result:</b> the shell covers the skin in dark plum. The hair and eyes stay visible.</p>
       ${box('why', 'What the three settings do', `
         <ul>
           <li><b>Solidify</b> gives the surface a thickness. It makes a second layer of faces 1.5 mm away and joins the two layers.</li>
