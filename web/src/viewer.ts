@@ -67,6 +67,10 @@ uniform vec3 uLit; uniform vec3 uShadow; uniform vec3 uBand; uniform vec3 uKey;
 uniform vec3 uEdgeCol; uniform vec3 uEdge; uniform vec3 uSideCol; uniform vec3 uSide;
 uniform vec3 uRimCol; uniform vec3 uRim;
 varying vec3 vN; varying vec3 vW;
+#ifdef USE_COLOR_ALPHA
+varying vec4 vWash;
+varying float vNeck;
+#endif
 
 vec3 toSRGB(vec3 c) {
   c = clamp(c, 0.0, 1.0);
@@ -117,18 +121,33 @@ void main() {
     if (uAt >= AT_EDGE) col = layer(col, uEdgeCol, uEdge, m1);
     if (uAt >= AT_LAYERS) col = layer(col, uSideCol, uSide, m2);
     if (uAt >= AT_RIM) col = layer(col, uRimCol, uRim, 1.0 - abs(dot(N, V))); // Layer Weight, Facing
+    #ifdef USE_COLOR_ALPHA
+    col = vNeck > 0.5 ? uShadow : mix(col, vWash.rgb, vWash.a);
+    #endif
   }
   gl_FragColor = vec4(toSRGB(col), 1.0);
 }`;
 const vert = /* glsl */ `
 uniform float uLine;
 varying vec3 vN; varying vec3 vW;
+#ifdef USE_COLOR_ALPHA
+varying vec4 vWash;
+attribute float _neck;
+varying float vNeck;
+attribute float _inset;
+#endif
 void main() {
+  float inset = uLine;
+  #ifdef USE_COLOR_ALPHA
+  inset *= _inset;
+  vWash = color;
+  vNeck = _neck;
+  #endif
   vec4 w = modelMatrix * vec4(position, 1.0);
   vW = w.xyz;
   vN = normalize(mat3(modelMatrix) * normal);
   // Solidify, Offset -1: once the outline exists, the drawn surface moves in by the line width (shading stays put)
-  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position - normalize(normal) * uLine, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position - normalize(normal) * inset, 1.0);
 }`;
 // The outline shell: the surface where it was before Solidify moved it in. BackSide = Backface Culling, Camera.
 const hullVert = /* glsl */ `
@@ -152,6 +171,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '') 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const acosDeg = (v: number) => THREE.MathUtils.radToDeg(Math.acos(Math.min(1, Math.max(0, v))));
 
+function palette(m: typeof S.mats.Skin) {
+  const layer = (l: typeof m.edge) => new THREE.Vector3(l.at[0], l.at[1], l.cover);
+  return {
+    uLit: { value: lin(m.lit) }, uShadow: { value: lin(m.shadow) }, uBand: { value: lin(m.band) },
+    uKey: { value: v3(m.key) }, uEdgeCol: { value: lin(m.edge.color) }, uEdge: { value: layer(m.edge) },
+    uSideCol: { value: lin(m.side.color) }, uSide: { value: layer(m.side) },
+    uRimCol: { value: lin(m.rim.color) }, uRim: { value: layer(m.rim) },
+  };
+}
+
 export class Viewer {
   private renderer: THREE.WebGLRenderer;
   private camera: THREE.PerspectiveCamera;
@@ -160,6 +189,7 @@ export class Viewer {
   private U: Record<string, THREE.IUniform> = {};
   private shadows: { rt: THREE.WebGLRenderTarget; cam: THREE.OrthographicCamera }[] = [];
   private hull?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private showcase?: { group: THREE.Object3D; lesson: THREE.Mesh; finished: THREE.Mesh };
   private arrows: THREE.Mesh[][] = [];
   private sphere = new THREE.Sphere();
   private dirty = true;
@@ -196,6 +226,7 @@ export class Viewer {
     controls.innerHTML = `
       <div class="row">
         <button data-k="resetView">Reset view</button>
+        <button class="hidden" data-k="portrait">Portrait</button>
         <label class="tog" data-k="compareRow"><input type="checkbox" data-k="compare"> Compare<span class="long"> with Blender render</span></label>
         <button class="more" data-k="more" aria-expanded="false">Sliders</button>
       </div>
@@ -214,10 +245,6 @@ export class Viewer {
       uAt: { value: 0 }, uRgb: { value: false }, uLamps: { value: 1 }, uChannels: { value: false },
       uL0: { value: new THREE.Vector3() }, uL1: { value: new THREE.Vector3() }, uL2: { value: new THREE.Vector3() },
       uWorld: { value: WORLD }, uLine: { value: S.outline.thickness }, uCol: { value: new THREE.Vector3() },
-      uLit: { value: new THREE.Vector3() }, uShadow: { value: new THREE.Vector3() }, uBand: { value: new THREE.Vector3() },
-      uKey: { value: new THREE.Vector3() }, uEdgeCol: { value: new THREE.Vector3() }, uEdge: { value: new THREE.Vector3() },
-      uSideCol: { value: new THREE.Vector3() }, uSide: { value: new THREE.Vector3() },
-      uRimCol: { value: new THREE.Vector3() }, uRim: { value: new THREE.Vector3() },
     };
     for (let i = 0; i < 3; i++) {
       const rt = new THREE.WebGLRenderTarget(SM, SM, { format: THREE.RedFormat });
@@ -248,13 +275,31 @@ export class Viewer {
   private async load() {
     const gltf = await new GLTFLoader().loadAsync('assets/character.glb');
     const body = gltf.scene.getObjectByName('Body') as THREE.Mesh;
-    body.material = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide, uniforms: this.U });
+    const shader = { vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide } as const;
+    body.material = new THREE.ShaderMaterial({ ...shader, uniforms: this.U });
     this.hull = new THREE.Mesh(body.geometry, new THREE.ShaderMaterial({
       vertexShader: hullVert, fragmentShader: hullFrag, side: THREE.BackSide, uniforms: { uCol: this.U.uCol },
     }));
     body.add(this.hull);
     new THREE.Box3().setFromObject(body).getBoundingSphere(this.sphere);
     this.scene.add(body);
+    const group = gltf.scene.getObjectByName('Showcase');
+    if (group) {
+      const finished = gltf.scene.getObjectByName('ShowcaseBody') as THREE.Mesh;
+      finished.material = new THREE.ShaderMaterial({ ...shader, uniforms: this.U, vertexColors: true });
+      group.visible = false;
+      group.traverse((part) => {
+        if (!(part instanceof THREE.Mesh)) return;
+        const { color, userData } = part.material;
+        // Share the suns and shadow maps. The hair has its own ramps and already has thickness.
+        part.material = userData.toon
+          ? new THREE.ShaderMaterial({ ...shader, uniforms: { ...this.U, ...palette(userData.toon), uLine: { value: 0 } } })
+          : new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, vertexColors: !!userData.tinted });
+      });
+      group.add(finished);
+      this.scene.add(group);
+      this.showcase = { group, lesson: body, finished };
+    }
     this.ui.loading.remove();
     this.shadowKeys = ['', '', ''];
     this.sync();
@@ -303,8 +348,8 @@ export class Viewer {
     return this.camKey === 'shot' ? S.shot : this.camKey === 'cam2' ? S.camera2 : S.camera;
   }
 
-  private resetView() {
-    const c = this.camCfg();
+  private resetView(c = this.camCfg()) {
+    this.ui.label.textContent = this.state.label;
     this.camera.fov = c.fovY;
     this.camera.position.copy(v3(c.pos));
     this.controls.target.copy(v3(c.target));
@@ -316,6 +361,10 @@ export class Viewer {
   private bindUI() {
     const inp = (k: string) => this.ui[k] as HTMLInputElement;
     this.ui.resetView.onclick = () => this.resetView();
+    this.ui.portrait.onclick = () => {
+      this.resetView(this.showcase?.group.userData.portrait);
+      this.ui.label.textContent = 'Portrait · finished shader';
+    };
     this.ui.more.onclick = () => { // phones: the slider rows fold away to leave room for the text
       const open = this.ui.vc.classList.toggle('open');
       this.ui.more.textContent = open ? 'Hide sliders' : 'Sliders';
@@ -335,6 +384,7 @@ export class Viewer {
 
   setState(s: ViewState) {
     this.state = s;
+    this.ui.label.textContent = s.label;
     const cam = s.cam ?? 'guide';
     if (cam !== this.camKey) {
       this.camKey = cam;
@@ -404,7 +454,7 @@ export class Viewer {
         i.oninput = () => { r.set(i.value.toUpperCase()); refresh.forEach((f) => f()); this.sync(); };
         refresh.push(show);
       } else {
-        row.innerHTML = `<span class="lbl">${r.label}</span><input type="range" min="${r.min}" max="${r.max}" step="${r.step}"><output></output>`;
+        row.innerHTML = `<span class="lbl">${r.label}</span><input type="range" aria-label="${r.label}" min="${r.min}" max="${r.max}" step="${r.step}"><output></output>`;
         const i = row.querySelector('input')!, o = row.querySelector('output')!;
         const show = () => { i.value = String(r.get()); o.textContent = (r.fmt ?? ((v: number) => v.toFixed(2)))(r.get()); };
         i.oninput = () => { r.set(+i.value); refresh.forEach((f) => f()); this.sync(); };
@@ -422,32 +472,33 @@ export class Viewer {
     const s = this.state, p = this.p, at = STAGES.indexOf(s.at);
     const lamps = at < STAGES.indexOf('sun') ? 0 : at < STAGES.indexOf('merged') ? 1 : at < STAGES.indexOf('layers') ? 2 : 3;
     const channels = at >= STAGES.indexOf('key');
+    const look = s.cam === 'shot' ? this.showcase?.group.userData.look : undefined;
+    const key = look?.key ?? p.key;
     const dirs = [
-      s.turned ? v3(S.turnedKey.dir) : sunDir(p.key[0], p.key[1]),
-      sunDir(p.edge[0], p.edge[1]),
+      s.turned ? v3(S.turnedKey.dir) : sunDir(key[0], key[1]),
+      look ? v3(S.lamps[1].dir) : sunDir(p.edge[0], p.edge[1]),
       v3(S.lamps[2].dir),
     ];
     this.U.uAt.value = at;
     this.U.uRgb.value = !!s.rgb;
     this.U.uLamps.value = lamps;
     this.U.uChannels.value = channels;
+    if (this.showcase && this.hull && this.showcase.group.visible !== !!look) {
+      const { group, lesson, finished } = this.showcase;
+      group.visible = !!look;
+      lesson.visible = !look;
+      const body = look ? finished : lesson;
+      this.hull.geometry = body.geometry;
+      body.add(this.hull);
+      this.shadowKeys.fill('');
+    }
     dirs.forEach((d, i) => {
       (this.U[`uL${i}`].value as THREE.Vector3).copy(d);
       if (i < lamps) this.updateShadow(i, d);
     });
-    this.U.uLine.value = at >= STAGES.indexOf('outline') ? p.line : 0;
-    (this.U.uCol.value as THREE.Vector3).copy(lin(S.outline.color));
-    const u = this.U, m = p.skin;
-    u.uLit.value.copy(lin(m.lit));
-    u.uShadow.value.copy(lin(m.shadow));
-    u.uBand.value.copy(lin(m.band));
-    u.uKey.value.fromArray(m.key);
-    u.uEdgeCol.value.copy(lin(m.edge.color));
-    u.uEdge.value.set(m.edge.at[0], m.edge.at[1], m.edge.cover);
-    u.uSideCol.value.copy(lin(m.side.color));
-    u.uSide.value.set(m.side.at[0], m.side.at[1], m.side.cover);
-    u.uRimCol.value.copy(lin(m.rim.color));
-    u.uRim.value.set(m.rim.at[0], m.rim.at[1], m.rim.cover);
+    this.U.uLine.value = look ? S.outline.thickness : at >= STAGES.indexOf('outline') ? p.line : 0;
+    (this.U.uCol.value as THREE.Vector3).copy(lin(look?.outline ?? S.outline.color));
+    Object.assign(this.U, palette(look?.skin ?? p.skin));
     if (this.hull) {
       this.hull.visible = at >= STAGES.indexOf('outline');
       const side = s.shell ? THREE.DoubleSide : THREE.BackSide;
@@ -463,8 +514,8 @@ export class Viewer {
       ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(channels ? [0xff4040, 0x40ff60, 0x4080ff][i] : 0xffffff);
     }));
     this.stage.style.background = at <= STAGES.indexOf('sun') ? DEFAULT_BG : S.background;
-    this.ui.label.textContent = s.label;
     const show = (k: string, on: boolean) => this.ui[k].classList.toggle('hidden', !on);
+    show('portrait', !!look && !this.compare);
     show('compareRow', !!s.ref);
     show('wipeRow', this.compare);
     (this.ui.compare as HTMLInputElement).checked = this.compare;
