@@ -7,38 +7,30 @@
 	@old path /toonrain /toonrain/
 	redir @old / 308
 
-	# Open the guide at / and remember the edition on this browser.
-	@open {
+	# Strip the obsolete access code from bookmarked links.
+	@bookmark {
 		path /
-		expression `{env.TOONRAIN_LINK} != null && {env.TOONRAIN_LINK} != "" && {query.t} == {env.TOONRAIN_LINK}`
+		query t=*
 	}
-	handle @open {
-		header Cache-Control "private, no-store"
+	handle @bookmark {
+		header Cache-Control no-store
 		header Referrer-Policy no-referrer
-		header Set-Cookie "__Host-toonrain={env.TOONRAIN_LINK}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax"
 		redir * / 303
 	}
 
-	# the built app (index.html, /assets/index-*.js and .css)
-	@built file {path} {path}index.html
-	handle @built {
-		file_server
-	}
-
-	@original {
-		path /assets/character.glb /blend/* /ref/* /goal/blender_final.png
-		expression `{env.TOONRAIN_LINK} != null && {env.TOONRAIN_LINK} != "" && {http.request.cookie.__Host-toonrain} == {env.TOONRAIN_LINK}`
-	}
-	header Vary Cookie
-	handle @original {
-		header Cache-Control "private, no-store"
+	@popreq path /assets/character.glb /blend/* /ref/* /goal/blender_final.png
+	handle @popreq {
+		header Cache-Control no-cache
 		reverse_proxy {$TOONRAIN_UPSTREAM:toon-guide-assets.railway.internal:8081} {
 			header_up -Cookie
 		}
 	}
-	handle {
+	handle /shots/* {
 		reverse_proxy {$ASSETS_UPSTREAM:toon-guide-assets.railway.internal:8080} {
 			header_up -Cookie
 		}
+	}
+	handle {
+		file_server
 	}
 }

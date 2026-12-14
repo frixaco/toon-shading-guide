@@ -29,8 +29,9 @@ Live: https://toon-guide-production.up.railway.app
 
 ## Model inputs
 
-- Public: `../blender/practice/blender/export/mesh_Body.json`, the practice mannequin. Railway serves all of `web/public/` publicly. Keep Popreq and paid ToonRain assets out of it.
-- Private: `private/v10.blend` is a copy. Keep the original Popreq directory read-only. Use only the evaluated `body` mesh in lessons and downloads. Keep the old Unity screenshot in `private/unity_final.png`.
+- The public guide opens at `/` without a login. Use the finished S6 model in the Step 0 overview and the evaluated V10 `body` alone in lessons and downloads.
+- Keep the original Popreq directory read-only. Build from `private/v10.blend` and `private/S6.blend`. Publish only the generated guide files, never the source projects or paid ToonRain assets.
+- The practice mannequin in `web/public/` is for local use. Only `web/public/shots/` supplies live Blender UI screenshots.
 - Never commit `private/`, `web/public/`, renders, models or textures.
 
 ## Commands
@@ -87,9 +88,8 @@ The shell is PowerShell. Python exists only inside Blender:
 Two Railway services in the `main` project (workspace `personal`):
 
 - **`toon-guide`** serves the site. Railway builds it from GitHub (`main`, root `Dockerfile`) on every push, so pushing deploys code and text changes.
-  - Both editions open at `/`. The private link sets a browser cookie and redirects to `/`. Keep the Railway variable `TOONRAIN_LINK` out of Git and the public page. Changing it invalidates existing links and cookies.
 - **`toon-guide-assets`** serves practice files on port 8080 and Popreq files on 8081. Keep both ports internal. The service uses `web/Dockerfile.assets` via `RAILWAY_DOCKERFILE_PATH`.
   - Run `web\deploy-assets.ps1` from the repo after either set of generated files changes. It stages both sets for one Railway upload.
-  - Check that `/assets/character.glb` matches the practice mesh in a fresh browser. After opening the private link, check that the same URL matches `private/guide/assets/character.glb` and still does after reopening `/`.
+  - Open `/` in a fresh browser. Check that `/assets/character.glb`, the Step 0 comparison images and the lesson downloads match `private/guide/`.
 
 Pushing is a deploy, so push only when asked.

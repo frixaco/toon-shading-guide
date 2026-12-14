@@ -8,7 +8,7 @@ export const shot = (name: string, cap: string, cls = '') =>
   `<figure class="${cls}"><img src="/shots/${name}.png" alt="${cap.replace(/<[^>]+>/g, '').replace(/"/g, '')}" loading="lazy"><figcaption>${cap}</figcaption></figure>`;
 
 export const img = (src: string, cap: string, cls = '') =>
-  `<figure class="${cls}"><img src="${src}" alt="" loading="lazy"><figcaption>${cap}</figcaption></figure>`;
+  `<figure class="${cls}"><img src="${src}?v=popreq" alt="" loading="lazy"><figcaption>${cap}</figcaption></figure>`;
 
 export const box = (kind: 'do' | 'why' | 'num' | 'warn', title: string, html: string) =>
   `<div class="box ${kind}"><span class="t">${title}</span>${html}</div>`;

@@ -7,7 +7,7 @@
 	file_server
 }
 
-# Only the authenticated handler in the web service proxies to this port.
+# The live guide uses Popreq for every model, render and lesson download.
 :8081 {
 	root * /srv/toonrain
 	file_server

@@ -29,7 +29,7 @@ export const step0 = {
         <li><i>Compare with Blender render</i> lays the real Blender render over the view. Drag the slider to wipe between them.
           Compare puts every slider back to the guide's value first.</li>
         <li>Each step has a finished <code>.blend</code> at the top of the page. Step 0 starts from
-          <a href="blend/start.blend" download>start.blend</a>: the model, a camera and nothing else.</li>
+          <a href="blend/start.blend?v=popreq" download>start.blend</a>: the model, a camera and nothing else.</li>
         <li>Click a screenshot to see it full size.</li>
       </ul>
     `),
